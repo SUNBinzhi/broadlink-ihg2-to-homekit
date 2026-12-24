@@ -284,8 +284,11 @@ def install_ca() -> None:
         raise Issue("尚未生成 mitmproxy 证书，请先重试。")
     try:
         if sys.platform == "darwin":
-            result = subprocess.run(["security", "add-trusted-cert", "-d", "-r", "trustRoot",
-                                     "-k", "/Library/Keychains/System.keychain", str(ca_file())])
+            # User-domain trust needs no admin rights.  Adding to the System
+            # keychain from a downloaded app is denied by macOS (CSSMERR_DL_OS_ACCESS_DENIED).
+            login = Path.home() / "Library" / "Keychains" / "login.keychain-db"
+            result = subprocess.run(["security", "add-trusted-cert", "-r", "trustRoot",
+                                     "-k", str(login), str(ca_file())])
         elif sys.platform == "win32":
             cert = Path.home() / ".mitmproxy" / "mitmproxy-ca-cert.cer"
             result = subprocess.run(["certutil", "-user", "-addstore", "Root",
@@ -307,7 +310,7 @@ def remove_ca() -> None:
     """Remove the trust entry again (used to restore the machine's state)."""
     try:
         if sys.platform == "darwin":
-            subprocess.run(["security", "remove-trusted-cert", "-d", str(ca_file())])
+            subprocess.run(["security", "remove-trusted-cert", str(ca_file())])
         elif sys.platform == "win32":
             subprocess.run(["certutil", "-user", "-delstore", "Root", "mitmproxy"])
         _trust_flag().unlink(missing_ok=True)

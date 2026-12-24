@@ -1,5 +1,14 @@
 # 版本记录
 
+## IHG2 Checker 1.6 · 修复 macOS 证书信任
+
+1.5 在 macOS 上用 `security add-trusted-cert -d ... /Library/Keychains/System.keychain`
+需要管理员权限，被系统拒绝（CSSMERR_DL_OS_ACCESS_DENIED），界面提示「证书未被信任」。
+1.6 改为用户域信任：`security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db`
+（无需管理员，`security verify-cert` 可确认），移除时也用 `security remove-trusted-cert`。
+Windows 的 `certutil -user -addstore Root` 本来就是用户级，未变。
+
+
 ## IHG2 Checker 1.5 · 一键微信监听
 
 桌面工具新增「微信监听」：自己启动本机 mitmproxy、临时设置系统 HTTP(S) 代理并引导信任 mitmproxy 根证书；
