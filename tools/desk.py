@@ -111,6 +111,7 @@ class Desk:
         self.buttons = []
         self.focus = -1
         self.notice = ""
+        self.states = {}
         self.resize_job = None
         for canvas in (self.left, self.right):
             canvas.bind("<Motion>", self.pointer)
@@ -190,6 +191,7 @@ class Desk:
                 self.cloud = False
                 self.credentials = data
                 self.results = {}
+                self.states = {}
             else:
                 rows = self.api.inventory(data)
                 if kind == "demo":
@@ -207,6 +209,7 @@ class Desk:
                 self.demo = kind == "demo"
                 self.credentials = {}
                 self.results = {}
+                self.states = {}
                 self.filter(None)
             self.notice = ""
         except self.api.Issue as exc:
@@ -285,42 +288,40 @@ class Desk:
                 messagebox.showwarning("查询未通过", self.results[i])
         finish()
 
-    def switch_test(self):
-        i = self.selected
-        if self.demo or not self.credentials or self.busy:
+    def toggle(self, i):
+        if self.busy or self.demo or self.preview or not self.credentials:
             return
-        d = self.rows[i]
-        if not {"turnOn", "turnOff"} <= set(d.get("actions") or []):
-            messagebox.showwarning("不支持开关测试", "这台设备没有标准的开关动作（可能是传感器或场景），不能用这个按钮测试。")
+        row = self.rows[i]
+        if not {"turnOn", "turnOff"} <= set(row.get("actions") or []):
             return
-        if not messagebox.askokcancel("开关测试",
-                f"{d['roomName']} / {d['friendlyName']}\n\n"
-                "会先读当前状态，再发送相反的开关指令（开↔关），最后回读确认。\n"
-                "这会让家里的真实设备动作——请留意它是否真的开关了。\n\n继续？"):
-            return
+        self.selected = i
         self.busy = True
-        self.notice = ""
         self.paint()
-        task = self.pool.submit(self.api.switch_test, self.credentials, d)
+        task = self.pool.submit(self.api.switch_test, self.credentials, row)
 
         def finish():
             if not task.done():
                 self.root.after(120, finish)
                 return
+            msg = None
             try:
-                self.results[i] = task.result()
+                msg = task.result()
             except self.api.Issue as exc:
                 self.results[i] = str(exc)
             except Exception:
-                self.results[i] = "开关测试失败。"
-            self.busy = False
-            self.offset = min(self.offset, self.visible.index(i))
-            self.offset = max(self.offset, self.visible.index(i)-self.page+1)
-            self.select(i)
-            if self.results[i].startswith("开关测试成功"):
-                messagebox.showinfo("开关测试成功", self.results[i])
+                self.results[i] = "开关失败。"
+            if msg:
+                self.results[i] = msg
+                if "→ OFF" in msg:
+                    self.states[i] = "OFF"
+                elif "→ ON" in msg:
+                    self.states[i] = "ON"
             else:
-                messagebox.showwarning("开关测试未通过", self.results[i])
+                self.states.pop(i, None)
+            self.busy = False
+            self.paint()
+            if not msg:
+                messagebox.showwarning("开关未通过", self.results[i])
         finish()
 
     def quit(self):
@@ -400,6 +401,7 @@ class Desk:
                     self.demo = self.cloud = False
                     self.preview = True
                     self.rows, self.credentials, self.results = rows, {}, {}
+                    self.states = {}
                     self.filter(None)
                     return
                 if kind == "invalid":
@@ -424,7 +426,7 @@ class Desk:
     def wechat_listen(self):
         if self.busy:
             return
-        if not messagebox.askokcancel("微信监听 · 自动抓取设备清单",
+        if not messagebox.askokcancel("一键获取设备",
                 "将临时启动本机 mitmproxy，并把系统 HTTP(S) 代理指向 127.0.0.1，结束后自动恢复。\n"
                 "首次使用需要信任 mitmproxy 根证书（macOS 会要求管理员密码）。\n\n"
                 "继续后请在电脑版微信打开「全屋智控」的设备列表。\n"
@@ -495,7 +497,7 @@ class Desk:
                 return
             if time.monotonic() >= rx.until:
                 self.stop_scan()
-                messagebox.showinfo("微信监听结束",
+                messagebox.showinfo("获取结束",
                     "90 秒内没有收到设备清单。\n"
                     "请确认已打开电脑版微信 →「全屋智控」→ 设备列表，然后重试。\n"
                     "如果只看到「收到接口事件」，重试时同意用会话查询全屋即可。")
@@ -516,6 +518,7 @@ class Desk:
                     self.demo = self.preview = False
                     self.cloud = True
                     self.rows, self.credentials, self.results = full, extra, {}
+                    self.states = {}
                     self.filter(None)
                     messagebox.showinfo("已抓到设备清单",
                         f"收到 {len(full)} 台设备，并取得了当前会话。\n"
@@ -648,6 +651,7 @@ class Desk:
                                        str(exc) if isinstance(exc, self.api.Issue) else "无法获取清单。")
                 return
             self.rows, self.credentials, self.results = rows, raw, {}
+            self.states = {}
             self.demo = self.preview = False
             self.cloud = True
             self.filter(None)
@@ -675,28 +679,18 @@ class Desk:
         scene(c)
         self.label(c, 26, 33, "IHG2", 22, PAPER, True)
         self.label(c, 91, 34, "博联全屋智控", 13, "#DAE2FF")
-        self.label(c, 26, 281, "发现设备", 24, PAPER, True)
-        self.label(c, 26, 316, "一键微信监听，或用已有授权查询。", 13, "#BCC9ED")
-        for j, (title, hint, action) in enumerate([
-            ("微信监听", "自动抓取小程序设备清单", self.wechat_listen),
-            ("云端发现", "用已有会话获取设备 ID", self.cloud_list),
-            ("插件监听", "接收诊断插件的发现事件", self.listen)]):
-            y = 338 + j*60
-            self.box(c, 22, y, 256, 52, "#263761", 12)
-            self.label(c, 39, y+17, title, 15, PAPER, True)
-            self.label(c, 39, y+37, hint, 11, "#B6C4E9")
-            c.create_line(251,y+22,256,y+27,251,y+32,fill="#A9BDE8",width=1.5)
-            self.hit(c, 22, y, 256, 52, action)
-        self.label(c, 30, 536, "本地清单", 13, PAPER)
-        self.hit(c, 22, 520, 95, 32, lambda: self.choose("devices"))
+        self.label(c, 26, 281, "设备接入", 24, PAPER, True)
+        self.label(c, 26, 316, "从「全屋智控」获取设备清单", 13, "#BCC9ED")
+        title = "停止" if self.scanning else "一键获取设备"
+        self.box(c, 22, 338, 256, 58, "#5A6B9E" if self.scanning else "#3F55D6", 12)
+        self.label(c, 40, 360, title, 17, PAPER, True)
+        self.label(c, 40, 382, "点这里结束" if self.scanning else "打开设备列表即可", 11, "#DCE4FF")
+        self.hit(c, 22, 338, 256, 58, self.stop_scan if self.scanning else self.wechat_listen)
+        self.label(c, 30, 436, "本地清单", 13, PAPER)
+        self.hit(c, 22, 420, 95, 32, lambda: self.choose("devices"))
         if not self.demo and not self.preview:
-            self.label(c, 159, 536, "更换会话" if self.credentials else "载入会话", 13, PAPER)
-            self.hit(c, 150, 520, 106, 32, lambda: self.choose("session"))
-        c.create_line(26,h-82,274,h-82,fill="#34446B")
-        c.create_arc(29,h-61,39,h-46,start=0,extent=180,outline="#A4B6EA",style="arc",width=1.6)
-        c.create_rectangle(27,h-54,41,h-44,outline="#A4B6EA",width=1.5)
-        self.label(c, 51, h-52, "默认只读；开关测试需确认", 13, "#D6DEFA")
-        self.label(c, 51, h-30, "一次只动你选中的那台设备", 12, "#A4B6DA")
+            self.label(c, 159, 436, "更换会话" if self.credentials else "载入会话", 13, PAPER)
+            self.hit(c, 150, 420, 106, 32, lambda: self.choose("session"))
 
     def icon(self, c, x, y, kind):
         _, bg, fg = KIND.get(kind, KIND["OTHER"])
@@ -746,7 +740,7 @@ class Desk:
         self.label(c, w-149, 50, self.room or "全部房间", 14, INK, limit=86)
         c.create_line(w-59,48,w-54,53,w-49,48,fill=MUTED,width=1.6)
         self.hit(c, w-164, 32, 132, 37, self.pick_room)
-        for x, text in [(44, "设备名称"), (int(w*.49), "房间"), (w-150, "查询结果")]:
+        for x, text in [(44, "设备名称"), (int(w*.49), "房间"), (w-150, "开关")]:
             self.label(c, x, 126, text, 13, MUTED)
         c.create_line(34,146,w-34,146,fill=HAIR)
         self.page = max(1, (h-273)//59)
@@ -767,20 +761,31 @@ class Desk:
             self.label(c, 94, y-9, d["friendlyName"], 15, INK, True, limit=int(w*.49)-113)
             self.label(c, 94, y+12, KIND.get(kind, KIND["OTHER"])[0], 12, MUTED)
             self.label(c, int(w*.49), y, d["roomName"], 14, INK, limit=int(w*.51)-169)
-            result = self.results.get(i)
-            if not result:
-                txt, color = "未测试", MUTED
-            elif result.startswith("状态查询成功"):
-                txt, color = "可读取", "#08795F"
-            elif result.startswith("开关测试成功"):
-                txt, color = "可开关", "#08795F"
+            can_toggle = (self.credentials and not self.demo and not self.preview
+                          and {"turnOn", "turnOff"} <= set(d.get("actions") or []))
+            if can_toggle:
+                state = self.states.get(i)
+                x0 = w - 132
+                track = "#26A269" if state == "ON" else ("#CBD3E1" if state == "OFF" else "#DFE4EE")
+                self.box(c, x0, y-13, 46, 26, track, 13)
+                knob = x0 + (22 if state == "ON" else 3)
+                c.create_oval(knob, y-10, knob+20, y+10, fill=PAPER, outline="")
+                self.hit(c, x0-2, y-16, 52, 32, lambda j=i: self.toggle(j))
             else:
-                txt, color = "未通过", "#BB4A3C"
-            if self.preview:
-                txt, color = "已发现", MUTED
-            if active and self.busy and not self.scanning:
-                txt, color = "查询中", BLUE
-            self.label(c, w-150, y, txt, 13, color)
+                result = self.results.get(i)
+                if not result:
+                    txt, color = "未测试", MUTED
+                elif result.startswith("状态查询成功"):
+                    txt, color = "可读取", "#08795F"
+                elif result.startswith("开关测试成功"):
+                    txt, color = "可开关", "#08795F"
+                else:
+                    txt, color = "未通过", "#BB4A3C"
+                if self.preview:
+                    txt, color = "已发现", MUTED
+                if active and self.busy and not self.scanning:
+                    txt, color = "查询中", BLUE
+                self.label(c, w-150, y, txt, 13, color)
             c.create_oval(w-65,y-8,w-49,y+8,fill=BLUE if active else PAPER,
                           outline=BLUE if active else "#CAD2E0", width=1.3)
             if active:
@@ -795,34 +800,22 @@ class Desk:
                 if enabled:
                     self.hit(c, x-5, y-12, 60, 24, lambda k=step: self.move(k*self.page))
         c.create_line(32,h-83,w-32,h-83,fill=HAIR)
-        self.label(c, 33, h-43, "复制匿名报告", 14, BLUE, True)
-        self.hit(c, 26, h-63, 112, 40, self.copy)
-        if not self.demo:
-            self.label(c, 153, h-43, "返回示例", 13, MUTED)
-            self.hit(c, 146, h-63, 70, 40, lambda: self.choose("demo"))
         if self.preview:
-            self.label(c, 239, h-43, "另存清单", 13, BLUE)
-            self.hit(c, 230, h-63, 82, 40, self.export_list)
+            self.label(c, 33, h-43, "另存清单", 13, BLUE)
+            self.hit(c, 26, h-63, 82, 40, self.export_list)
         elif self.credentials and not self.demo:
-            self.label(c, 239, h-43, "保存文件", 13, BLUE)
-            self.hit(c, 230, h-63, 82, 40, self.save_all)
+            self.label(c, 33, h-43, "保存文件", 13, BLUE)
+            self.hit(c, 26, h-63, 82, 40, self.save_all)
         if self.scanning:
-            action, title = self.stop_scan, "停止监听"
-        elif self.demo:
-            action, title = self.wechat_listen, "微信监听"
-        elif self.preview:
-            action, title = self.cloud_list, "云端发现"
-        elif not self.credentials:
-            action, title = lambda: self.choose("session"), "载入登录会话"
+            action, title = self.stop_scan, "停止"
+        elif self.credentials and not self.demo and not self.preview:
+            action, title = self.start, "读取状态" if not self.busy else "读取中…"
         else:
-            action, title = self.start, "查询中…" if self.busy else "读取状态"
-        self.box(c, w-191, h-65, 159, 44, BLUE if not self.busy or self.scanning else MUTED, 12)
-        self.label(c, w-111, h-43, title, 15, PAPER, True, "center")
-        self.hit(c, w-191, h-65, 159, 44, action)
-        if self.credentials and not self.demo and not self.preview and not self.scanning:
-            self.box(c, w-345, h-65, 145, 44, "#EEF2FF", 12)
-            self.label(c, w-272, h-43, "开关测试", 14, BLUE, True, "center")
-            self.hit(c, w-345, h-65, 145, 44, self.switch_test)
+            action, title = None, ""
+        if action:
+            self.box(c, w-191, h-65, 159, 44, BLUE if not self.busy or self.scanning else MUTED, 12)
+            self.label(c, w-111, h-43, title, 15, PAPER, True, "center")
+            self.hit(c, w-191, h-65, 159, 44, action)
 
     def rooms(self):
         return set(d["roomName"] for d in self.rows)
