@@ -1,4 +1,4 @@
-# IHG2 连接检查工具 1.8
+# IHG2 连接检查工具 1.9
 
 [下载免安装版](../README.md#下载桌面版)后解压并打开 IHG2。若使用源码，按下面的步骤操作。
 
@@ -47,6 +47,8 @@
 - 只有 `actions` 包含 turnOn 和 turnOff 的设备（灯、开关、窗帘、空调等）能测；传感器、场景面板会提示不支持
 - 每次都会先弹确认框；一次只动选中的那一台
 - 光线 / 空调 / 窗帘的开关动作与在 HA 里的效果一致
+
+如果从浏览器下载（带 macOS 隔离属性）后 app 被 AppTranslocation 挪到临时路径、找不到旁边的 ihg_events.py：1.9 起会把内置的一份写到用户缓存目录（`~/Library/Caches/IHG2-Checker/ihg_events.py`）继续用。旧版可执行 `xattr -dr com.apple.quarantine <解压文件夹>` 后重开。
 
 ## 其他入口
 

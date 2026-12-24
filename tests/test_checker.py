@@ -276,6 +276,22 @@ class Checker(unittest.TestCase):
         self.assertRaises(c.Issue, c.switch_test, self.session,
                           dict(self.rows[0], actions=["turnOn"]))
 
+
+    def test_addon_source_in_sync(self):
+        from pathlib import Path
+        from tools import ihg_events_source
+        original = Path(c.__file__).with_name("ihg_events.py").read_text(encoding="utf-8")
+        self.assertEqual(ihg_events_source.SOURCE, original)
+
+    def test_materialize_addon(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools import wechat_capture as w, ihg_events_source
+        with TemporaryDirectory() as directory:
+            with patch.object(w, "cache_dir", return_value=Path(directory)):
+                target = w.materialize_addon()
+                self.assertEqual(target.read_text(encoding="utf-8"), ihg_events_source.SOURCE)
+
     def test_adapter_to_receiver(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

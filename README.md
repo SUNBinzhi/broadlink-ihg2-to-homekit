@@ -6,19 +6,19 @@
 
 ## 下载桌面版
 
-| 电脑 | 下载 IHG2 Checker 1.8 | 解压后打开 |
+| 电脑 | 下载 IHG2 Checker 1.9 | 解压后打开 |
 | --- | --- | --- |
-| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.3/IHG2-Checker-1.8-macOS-arm64.zip) | IHG2.app |
-| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.3/IHG2-Checker-1.8-macOS-x64.zip) | IHG2.app |
-| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.3/IHG2-Checker-1.8-Windows-x64.zip) | IHG2.exe |
+| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.4/IHG2-Checker-1.9-macOS-arm64.zip) | IHG2.app |
+| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.4/IHG2-Checker-1.9-macOS-x64.zip) | IHG2.app |
+| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.4/IHG2-Checker-1.9-Windows-x64.zip) | IHG2.exe |
 
-桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.3/IHG2-Checker-1.8-SHA256.txt)，有疑虑时使用源码版。
+桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.4/IHG2-Checker-1.9-SHA256.txt)，有疑虑时使用源码版。
 
 **1.8 新增「开关测试」和「保存文件」**：选中设备点「开关测试」会真的开/关一次（先读状态→发相反指令→回读确认，每次先弹确认框）；监听成功后点「保存文件」一次把 devices.json 和 session.json 存到同一个文件夹。
 
 **1.5 新增「微信监听」**（1.6 修复了 macOS 证书信任改用用户钥匙串）：桌面工具会自己启动 mitmproxy、临时设置系统代理；你只要在电脑版微信打开「全屋智控」的设备列表，就能拿到完整设备清单和会话，结束时自动恢复代理。首次需要信任 mitmproxy 根证书（会弹系统授权框）。ZIP 不含 mitmproxy，装上它才能用一键监听。
 
-![1.8 的三个发现入口和六台示例设备](docs/images/ihg2-mac.jpg)
+![1.9 的三个发现入口和六台示例设备](docs/images/ihg2-mac.jpg)
 
 [源码运行说明](docs/checker.md) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
 

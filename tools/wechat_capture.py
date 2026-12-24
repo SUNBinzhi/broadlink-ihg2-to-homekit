@@ -83,7 +83,29 @@ def addon_path() -> Path | None:
     for candidate in candidates:
         if candidate.is_file():
             return candidate
-    return None
+    return materialize_addon()
+
+
+def materialize_addon() -> Path | None:
+    """Write the bundled adapter into the cache folder as a fallback.
+
+    macOS runs a quarantined (browser-downloaded) app from a temporary
+    AppTranslocation path, so the ihg_events.py next to IHG2.app is not
+    visible from sys.executable.  Writing a copy to a stable cache path
+    lets the one-click capture keep working.
+    """
+    try:
+        try:
+            from . import ihg_events_source as _source
+        except ImportError:
+            import ihg_events_source as _source
+        folder = cache_dir()
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = folder / ADDON_NAME
+        target.write_text(_source.SOURCE, encoding="utf-8")
+        return target
+    except Exception:
+        return None
 
 
 def free_port() -> int:

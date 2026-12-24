@@ -1,5 +1,13 @@
 # 版本记录
 
+## IHG2 Checker 1.9 · 修复浏览器下载（AppTranslocation）后找不到 ihg_events.py
+
+从浏览器下载的 ZIP 带 com.apple.quarantine，macOS 会把 app 挪到 AppTranslocation 的临时路径运行，
+sys.executable 周围看不到解压目录里的 ihg_events.py。1.9 在内置模块里带了一份插件源码，
+找不到文件时会把它写到 ~/Library/Caches/IHG2-Checker/ihg_events.py 再传给 mitmdump。
+`xattr -dr com.apple.quarantine <文件夹>` 后重开也能绕过。
+
+
 ## IHG2 Checker 1.8 · 开关测试 + 一键保存
 
 - 新增「开关测试」（选中设备 → 读取当前状态 → 发送相反的 TurnOn/TurnOff → 回读确认成功/失败）。
