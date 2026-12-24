@@ -42,3 +42,5 @@ session.json.*
 /dist/
 /build/
 /inventory.json
+
+/bundle/
