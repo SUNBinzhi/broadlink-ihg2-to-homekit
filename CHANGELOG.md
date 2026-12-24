@@ -1,5 +1,13 @@
 # 版本记录
 
+## IHG2 Checker 1.7 · 跳过未命名的场景面板记录
+
+云端 discoveredAppliances 里混有 11 条未命名场景面板记录（friendlyName 为空、applianceTypes 为 ['']）。
+1.6 的严格校验把整份 159 条清单判成「第 15 项缺少有效的设备 ID、房间或名称」，导致「用会话查询全屋」
+和云端发现都失败。1.7 在校验时跳过这些无名称/无类型的记录，返回 148 条可用设备；
+插件的事件预览（ihg_events.select_rows 之前）也一样过滤。
+
+
 ## IHG2 Checker 1.6 · 修复 macOS 证书信任
 
 1.5 在 macOS 上用 `security add-trusted-cert -d ... /Library/Keychains/System.keychain`

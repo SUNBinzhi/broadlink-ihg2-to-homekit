@@ -219,6 +219,21 @@ class Checker(unittest.TestCase):
                 self.assertFalse(w.recover())
 
 
+
+    def test_inventory_skips_unnamed_rows(self):
+        unnamed = dict(self.rows[0], friendlyName="", applianceTypes=[""])
+        self.assertEqual(c.inventory([self.rows[0], unnamed]), [self.rows[0]])
+        self.assertRaises(c.Issue, c.inventory, [unnamed])
+
+    def test_event_skips_unnamed_rows(self):
+        from tools import ihg_events as events
+        unnamed = dict(self.rows[0], friendlyName="", applianceTypes=[""])
+        data = dict(header=dict(name="DiscoverAppliancesResponse"),
+                    payload=dict(discoveredAppliances=[self.rows[0], unnamed]))
+        item = events.event("host", data)
+        self.assertEqual(item["kind"], "inventory")
+        self.assertEqual(len(item["rows"]), 1)
+
     def test_activity_carries_session(self):
         from tools import ihg_events as events
         from types import SimpleNamespace

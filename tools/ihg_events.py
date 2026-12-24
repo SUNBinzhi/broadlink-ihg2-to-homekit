@@ -64,13 +64,24 @@ def session_of(req):
     return {"url": "https://" + req.host + req.path, "headers": headers, "cookie": cookie}
 
 
+def usable_rows(rows):
+    """Skip unnamed scene-panel keys the cloud mixes into discoveredAppliances."""
+    if not isinstance(rows, list):
+        return rows
+    return [r for r in rows
+            if isinstance(r, dict)
+            and isinstance(r.get("friendlyName"), str) and r["friendlyName"].strip()
+            and isinstance(r.get("applianceTypes"), list)
+            and any(isinstance(k, str) and k.strip() for k in r["applianceTypes"])]
+
+
 def event(host, data):
     if not isinstance(data, dict) or not isinstance(data.get("header"), dict):
         return None
     name = data["header"].get("name")
     if name in ("DiscoverAppliancesResponse", "DiscoverAppliancesConfirmation"):
         try:
-            rows = select_rows(data["payload"]["discoveredAppliances"])
+            rows = select_rows(usable_rows(data["payload"]["discoveredAppliances"]))
         except (KeyError, TypeError, ValueError):
             return {"kind":"invalid", "host":host}
         return {"kind":"inventory", "host":host, "rows":rows}

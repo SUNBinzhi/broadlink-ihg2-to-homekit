@@ -41,7 +41,15 @@ def inventory(rows):
     if not isinstance(rows, list) or not rows:
         raise Issue("清单应为非空数组，请只导出 discoveredAppliances。")
     seen = set()
+    clean = []
     for i, row in enumerate(rows, 1):
+        if isinstance(row, dict) and (
+                not text(row.get("friendlyName"))
+                or (isinstance(row.get("applianceTypes"), list)
+                    and not any(text(k) for k in row["applianceTypes"]))):
+            # The cloud also returns unnamed scene-panel keys (applianceTypes ['']);
+            # they carry no usable name or type and cannot be controlled.
+            continue
         if not isinstance(row, dict) or not all(text(row.get(k)) for k in
                                                ("applianceId", "roomName", "friendlyName")):
             raise Issue(f"第 {i} 项缺少有效的设备 ID、房间或名称。")
@@ -54,7 +62,10 @@ def inventory(rows):
             raise Issue(f"第 {i} 项缺少 additionalApplianceDetails。")
         if not isinstance(kinds, list) or not kinds or not all(map(text, kinds)):
             raise Issue(f"第 {i} 项 applianceTypes 应为非空字符串数组。")
-    return rows
+        clean.append(row)
+    if not clean:
+        raise Issue("清单中没有可用的设备记录。")
+    return clean
 
 
 def session(data):
