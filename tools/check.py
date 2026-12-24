@@ -90,6 +90,19 @@ def query(raw, row):
     body = {"header": {"name": "ReportStateRequest", "namespace": "DuerOS.ConnectedHome.Query",
                        "messageId": f"wxmini_{random.randrange(10**9, 10**10)}", "payloadVersion": "1"},
             "payload": {"cookie": cookie, "appliance": device, "applianceId": device["applianceId"]}}
+    return request(host, headers, body)
+
+
+def discover(raw):
+    host, headers, cookie = session(raw)
+    body = {"header": {"name": "DiscoverAppliancesRequest",
+                       "namespace": "DuerOS.ConnectedHome.Discovery",
+                       "messageId": f"wxmini_{random.randrange(10**9, 10**10)}", "payloadVersion": "1"},
+            "payload": {"cookie": cookie}}
+    return request(host, headers, body, discovery=True)
+
+
+def request(host, headers, body, discovery=False):
     conn = HTTPSConnection(host, timeout=12, context=tls_context())
     try:
         conn.request("POST", PATH, json.dumps(body).encode(), {**headers, "Content-Type": "application/json"})
@@ -98,7 +111,18 @@ def query(raw, row):
             raise Issue("授权被拒，请核对账号权限及会话有效期。")
         if response.status != 200:
             raise Issue(f"云端返回 HTTP {response.status}，未跟随重定向。")
-        data = json.loads(response.read(1_048_576))
+        limit = 16_777_216 if discovery else 1_048_576
+        content = response.read(limit + 1)
+        if len(content) > limit:
+            raise Issue("云端响应过大，未载入。")
+        data = json.loads(content)
+        if discovery:
+            if data["header"]["name"] not in ("DiscoverAppliancesResponse", "DiscoverAppliancesConfirmation"):
+                raise Issue("云端未确认设备发现，请核对授权与协议。")
+            rows = data["payload"]["discoveredAppliances"]
+            if not rows:
+                raise Issue("云端未返回设备，原清单保持不变。")
+            return inventory(rows)
         if data["header"]["name"] != "ReportStateConfirmation":
             raise Issue("未得到状态确认，请核对协议和会话。")
         attrs = data["payload"]["attributes"]

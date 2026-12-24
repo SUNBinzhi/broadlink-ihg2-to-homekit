@@ -56,3 +56,44 @@ class Checker(unittest.TestCase):
             with self.assertRaises(c.Issue) as err:
                 c.query(self.session, self.device)
             self.assertNotIn("dummy", str(err.exception))
+
+    @patch.object(c, "HTTPSConnection")
+    def test_cloud_inventory(self, connect):
+        conn = connect.return_value
+        resp = conn.getresponse.return_value
+        resp.status = 200
+        payload = dict(discoveredAppliances=self.rows)
+        def answer(name="DiscoverAppliancesResponse"):
+            resp.read.return_value = json.dumps(dict(header=dict(name=name), payload=payload))
+            return c.discover(self.session)
+        self.assertEqual(answer(), self.rows)
+        method, path, body, headers = conn.request.call_args.args
+        self.assertEqual((method, path), ("POST", c.PATH))
+        self.assertEqual(json.loads(body)["payload"], {"cookie":"dummy"})
+        self.assertEqual(json.loads(body)["header"]["name"], "DiscoverAppliancesRequest")
+        self.assertRaises(c.Issue, answer, "ReportStateConfirmation")
+        for value in [[], None, {}, [self.device, self.device], [{"bad":"dummy"}]]:
+            payload["discoveredAppliances"] = value
+            self.assertRaises(c.Issue, answer)
+        for status in [302, 401, 403, 500]:
+            resp.status = status
+            self.assertRaises(c.Issue, answer)
+
+    def test_window_names(self):
+        from tools import scan
+        rows = scan.candidates(["客 厅 主 灯 已 开 启", "客厅主灯", "主卧窗帘", "次卧空调",
+                                "全部设备", "厨房灯带2", "打开客厅灯", "温湿度计", "灯光", None])
+        self.assertEqual([r["roomName"] for r in rows], ["客厅","主卧","次卧","厨房","待核对"])
+        self.assertEqual(rows[1]["applianceTypes"], ["CURTAIN"])
+        self.assertRaises(c.Issue, c.inventory, rows)
+        self.assertNotIn("客厅", str(c.counts(rows)))
+
+    def test_window_guard(self):
+        from tools import scan
+        with patch.object(scan.Path, "is_file", return_value=True), patch.object(scan.subprocess, "run") as run:
+            for code in [2,3,4,5,6,7,9]:
+                run.return_value.returncode = code
+                self.assertRaises(ValueError, scan.helper)
+            run.return_value.returncode = 0
+            run.return_value.stdout = json.dumps(["书房灯","书房灯"]).encode()
+            self.assertEqual(len(scan.helper()), 1)

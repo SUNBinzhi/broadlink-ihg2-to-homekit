@@ -38,3 +38,8 @@ session.json.*
 *.key
 *.pcapng
 !examples/*.json.example
+/ihg-window
+/ihg-window.exe
+/IHG2.spec
+/dist/
+/build/

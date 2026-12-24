@@ -1,5 +1,8 @@
 """Desktop presentation. All artwork is drawn locally without remote assets."""
 import sys
+from pathlib import Path
+import time
+import scan
 import tkinter as tk
 from tkinter import filedialog, font, messagebox
 from concurrent.futures import ThreadPoolExecutor
@@ -97,6 +100,7 @@ class Desk:
         self.right = tk.Canvas(self.root, bg=PAPER, highlightthickness=0)
         self.right.pack(fill="both", expand=True)
         self.busy = False
+        self.scanning = self.preview = self.cloud = False
         self.buttons = []
         self.focus = -1
         self.notice = ""
@@ -111,6 +115,7 @@ class Desk:
         self.root.bind("<Tab>", self.tab)
         self.root.bind("<Return>", self.activate)
         self.root.bind("<space>", self.activate)
+        self.root.bind("<Escape>", lambda _: self.stop_scan())
         self.choose("demo")
 
     def resize(self, event):
@@ -145,7 +150,7 @@ class Desk:
 
     def pointer(self, e, click=False):
         for i, (c, x, y, w, h, action) in enumerate(self.buttons):
-            if e.widget == c and x <= e.x < x+w and y <= e.y < y+h and not self.busy:
+            if e.widget == c and x <= e.x < x+w and y <= e.y < y+h and (not self.busy or (self.scanning and action == self.stop_scan)):
                 if click:
                     self.focus = -1
                     action()
@@ -174,6 +179,7 @@ class Desk:
             data = self.api.load(path)
             if kind == "session":
                 self.api.session(data)
+                self.cloud = False
                 self.credentials = data
                 self.results = {}
             else:
@@ -188,6 +194,7 @@ class Desk:
                                 ("新风系统", "书房", "AIR_FRESHER"),
                                 ("温湿度计", "书房", "ENVIRONMENT_SENSOR"),
                             ]]
+                self.preview = self.cloud = False
                 self.rows = rows
                 self.demo = kind == "demo"
                 self.credentials = {}
@@ -234,7 +241,7 @@ class Desk:
         self.select(self.visible[pos])
 
     def copy(self):
-        data = dict(source="demo" if self.demo else "local", **self.api.counts(self.rows),
+        data = dict(source="window" if self.preview else "cloud" if self.cloud else "demo" if self.demo else "local", **self.api.counts(self.rows),
                     result=self.results.get(self.selected, self.notice or "未测试"))
         self.root.clipboard_clear()
         self.root.clipboard_append(self.api.json.dumps(data, ensure_ascii=False))
@@ -270,28 +277,144 @@ class Desk:
                 messagebox.showwarning("查询未通过", self.results[i])
         finish()
 
+    def stop_scan(self):
+        if self.scanning:
+            self.until = 0
+            self.paint()
+
+    def scan_window(self):
+        if self.busy or not messagebox.askokcancel("识别全屋智控窗口",
+                "请打开电脑版微信「全屋智控」独立窗口，进入全部设备。\n\n"
+                "接下来 45 秒只对该窗口进行本地文字识别。可滚动列表，无需操作设备。"
+                "图像不保存、不上传。按 Esc 停止。\n\n"
+                "同名条目会合并。只显示候选名称，无法获取设备 ID 或控制权限。"
+                "识别成功将替换当前视图。"):
+            return
+        self.until = time.monotonic() + 45
+        self.scanning = self.busy = True
+        found = {}
+        self.paint()
+
+        def end(error=None):
+            self.scanning = self.busy = False
+            self.paint()
+            if error or not found:
+                messagebox.showinfo("窗口识别已结束", error or "未识别出设备名称，请打开设备列表再试。")
+
+        def poll(task=None):
+            if time.monotonic() >= self.until:
+                end()
+                return
+            if task is None:
+                task = self.pool.submit(scan.helper)
+            if not task.done():
+                self.root.after(180, poll, task)
+                return
+            try:
+                batch = task.result()
+            except ValueError as exc:
+                end(str(exc))
+                return
+            except Exception:
+                end("识别组件运行失败。")
+                return
+            for row in batch:
+                found[row["friendlyName"]] = row
+            if found:
+                self.rows = list(found.values())
+                self.credentials, self.results = {}, {}
+                self.demo = self.cloud = False
+                self.preview = True
+                self.filter(None)
+            self.paint()
+            self.root.after(1400, poll)
+        poll()
+
+    def cloud_list(self):
+        if self.busy:
+            return
+        raw = self.credentials
+        location = Path.home() / "IHG2" / "session.json"
+        if not raw:
+            if location.is_file():
+                if not messagebox.askyesno("使用已有授权", "读取个人目录 IHG2/session.json 用于本次发现？"):
+                    return
+            else:
+                if not messagebox.askokcancel("需要已有的博联授权",
+                        "本机个人目录 IHG2 下未找到 session.json。\n"
+                        "有授权文件可继续选择，无需设备清单。若只有微信，请取消并使用窗口识别。"):
+                    return
+                location = filedialog.askopenfilename(title="选择自己的 session.json", filetypes=[("JSON", "*.json")])
+                if not location:
+                    return
+            try:
+                raw = self.api.load(location)
+                self.api.session(raw)
+            except self.api.Issue as exc:
+                messagebox.showerror("授权不可用", str(exc))
+                return
+        host = self.api.session(raw)[0]
+        if not messagebox.askokcancel("只读发现", "向 " + host + " 发送已有会话，查询该家庭的设备？"
+                "\n成功后替换当前视图，不发送控制指令。"):
+            return
+        self.busy = True
+        self.paint()
+        task = self.pool.submit(self.api.discover, raw)
+
+        def finish():
+            if not task.done():
+                self.root.after(120, finish)
+                return
+            self.busy = False
+            try:
+                rows = task.result()
+            except Exception as exc:
+                self.paint()
+                messagebox.showwarning("发现失败，已保留原清单",
+                                       str(exc) if isinstance(exc, self.api.Issue) else "无法获取清单。")
+                return
+            self.rows, self.credentials, self.results = rows, raw, {}
+            self.demo = self.preview = False
+            self.cloud = True
+            self.filter(None)
+        finish()
+
+    def export_list(self):
+        if not self.cloud or self.busy:
+            return
+        if not messagebox.askokcancel("另存设备清单", "包含私有设备标识与密钥。请只存到自己的私密目录，不要分享。"):
+            return
+        target = filedialog.asksaveasfilename(initialfile="devices.json", defaultextension=".json")
+        if target:
+            try:
+                import os
+                with open(target, "x", encoding="utf-8",
+                          opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+                    self.api.json.dump(self.rows, f, ensure_ascii=False, indent=2)
+            except OSError:
+                messagebox.showwarning("未能另存", "请选择可写目录和新的文件名，不覆盖已有文件。")
+
     def sidebar(self, h):
         c = self.left
         scene(c)
         self.label(c, 26, 33, "IHG2", 22, PAPER, True)
         self.label(c, 91, 34, "博联全屋智控", 13, "#DAE2FF")
-        self.label(c, 26, 281, "连接检查", 24, PAPER, True)
-        self.label(c, 26, 316, "导入两份文件，再选择设备读取状态。", 13, "#BCC9ED")
-        for j, (title, kind, ready) in enumerate([
-            ("设备清单", "devices", not self.demo), ("登录会话", "session", bool(self.credentials))]):
-            y = 346 + j*78
-            self.box(c, 22, y, 256, 65, "#263761", 12)
-            x = 49
-            c.create_oval(x-13,y+19,x+13,y+45,fill="#63DDC1" if ready else "#3A4C7C",outline="")
-            self.label(c, x, y+32, "✓" if ready else str(j+1), 14, NIGHT if ready else PAPER, True, "center")
-            self.label(c, 75, y+21, title, 14, PAPER, True)
-            self.label(c, 75, y+43, kind+".json", 12, "#B6C4E9")
-            active = not (j and self.demo)
-            self.label(c, 251, y+32, "更换" if ready else "选择", 13,
-                       "#D8E4FF" if active else "#94A4CF", True, "e")
-            c.create_line(258,y+28,262,y+32,258,y+36,fill="#A9BDE8",width=1.5)
-            if active:
-                self.hit(c, 22, y, 256, 65, lambda k=kind: self.choose(k))
+        self.label(c, 26, 281, "发现设备", 24, PAPER, True)
+        self.label(c, 26, 316, "预览小程序，或用已有授权查询。", 13, "#BCC9ED")
+        for j, (title, hint, action) in enumerate([
+            ("识别微信窗口", "本地识别可见名称", self.scan_window),
+            ("云端发现", "用已有会话获取设备 ID", self.cloud_list)]):
+            y = 342 + j*69
+            self.box(c, 22, y, 256, 59, "#263761", 12)
+            self.label(c, 39, y+19, title, 15, PAPER, True)
+            self.label(c, 39, y+41, hint, 12, "#B6C4E9")
+            c.create_line(251,y+25,256,y+30,251,y+35,fill="#A9BDE8",width=1.5)
+            self.hit(c, 22, y, 256, 59, action)
+        self.label(c, 30, 492, "本地清单", 13, PAPER)
+        self.hit(c, 22, 476, 95, 32, lambda: self.choose("devices"))
+        if not self.demo and not self.preview:
+            self.label(c, 159, 492, "更换会话" if self.credentials else "载入会话", 13, PAPER)
+            self.hit(c, 150, 476, 106, 32, lambda: self.choose("session"))
         c.create_line(26,h-82,274,h-82,fill="#34446B")
         c.create_arc(29,h-61,39,h-46,start=0,extent=180,outline="#A4B6EA",style="arc",width=1.6)
         c.create_rectangle(27,h-54,41,h-44,outline="#A4B6EA",width=1.5)
@@ -338,8 +461,10 @@ class Desk:
         self.sidebar(h)
         self.label(c, 32, 46, "设备清单", 25, INK, True)
         self.box(c, 148, 34, 72, 24, "#EDF0FF")
-        self.label(c, 184, 46, "示例模式" if self.demo else "本地清单", 12, BLUE, True, "center")
-        self.label(c, 33, 81, f"{len(self.rows)} 条记录，分布在 {len(self.rooms())} 个房间", 14, MUTED)
+        self.label(c, 184, 46, "窗口预览" if self.preview else "云端清单" if self.cloud else "示例模式" if self.demo else "本地清单", 12, BLUE, True, "center")
+        self.label(c, 33, 81, f"识别中 · 剩余 {max(0, int(self.until-time.monotonic()))} 秒，请滚动设备列表" if self.scanning else
+                   f"{len(self.rows)} 个候选名称 · 房间为推测，缺少设备 ID" if self.preview else
+                   f"{len(self.rows)} 条记录，分布在 {len(self.rooms())} 个房间", 14, MUTED)
         self.box(c, w-164, 32, 132, 37, "#F3F5FA", 10)
         self.label(c, w-149, 50, self.room or "全部房间", 14, INK, limit=86)
         c.create_line(w-59,48,w-54,53,w-49,48,fill=MUTED,width=1.6)
@@ -368,7 +493,9 @@ class Desk:
             result = self.results.get(i)
             txt, color = ("未测试", MUTED) if not result else (
                 ("可读取", "#08795F") if result.startswith("状态查询成功") else ("未通过", "#BB4A3C"))
-            if active and self.busy:
+            if self.preview:
+                txt, color = "待核对", MUTED
+            if active and self.busy and not self.scanning:
                 txt, color = "查询中", BLUE
             self.label(c, w-150, y, txt, 13, color)
             c.create_oval(w-65,y-8,w-49,y+8,fill=BLUE if active else PAPER,
@@ -390,13 +517,20 @@ class Desk:
         if not self.demo:
             self.label(c, 153, h-43, "返回示例", 13, MUTED)
             self.hit(c, 146, h-63, 70, 40, lambda: self.choose("demo"))
-        if self.demo:
-            action, title = lambda: self.choose("devices"), "导入设备清单"
+        if self.cloud:
+            self.label(c, 239, h-43, "另存清单", 13, BLUE)
+            self.hit(c, 230, h-63, 82, 40, self.export_list)
+        if self.scanning:
+            action, title = self.stop_scan, "停止识别"
+        elif self.demo:
+            action, title = self.scan_window, "识别微信窗口"
+        elif self.preview:
+            action, title = self.cloud_list, "云端发现"
         elif not self.credentials:
             action, title = lambda: self.choose("session"), "载入登录会话"
         else:
             action, title = self.start, "查询中…" if self.busy else "读取状态"
-        self.box(c, w-191, h-65, 159, 44, BLUE if not self.busy else MUTED, 12)
+        self.box(c, w-191, h-65, 159, 44, BLUE if not self.busy or self.scanning else MUTED, 12)
         self.label(c, w-111, h-43, title, 15, PAPER, True, "center")
         self.hit(c, w-191, h-65, 159, 44, action)
 
@@ -413,6 +547,8 @@ class Desk:
             valid &= self.selected == 1
             self.filter(self.rows[0]["roomName"])
             valid &= len(self.visible) == 2
+            if getattr(sys, "frozen", False):
+                valid &= scan.helper(test=True)
             self.root.destroy()
             raise SystemExit(0 if valid else 1)
         self.root.mainloop()
