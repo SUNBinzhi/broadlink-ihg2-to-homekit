@@ -1,4 +1,4 @@
-# IHG2 连接检查工具 1.1
+# IHG2 连接检查工具 1.2
 
 [下载免安装版](../README.md#下载桌面版)后解压并打开 IHG2。若使用源码，按下面的步骤操作。
 
@@ -13,7 +13,9 @@
 | 离线示例 | `python3 tools/check.py --demo` | `py tools/check.py --demo` |
 | 仅检查本地清单 | `python3 tools/check.py --offline "/path/to/devices.json"` | `py tools/check.py --offline "D:\Private\devices.json"` |
 
-示例的预期输出如下。命令行只做离线检查。
+桌面示例包含三个房间、六台设备。右上角可以筛选房间，方向键可切换设备。右下角的按钮依次用于导入清单、载入登录会话和读取状态。每一行独立显示查询结果。
+
+命令行示例使用 examples 里的两条协议样例，预期输出如下。命令行只做离线检查。
 
 ```json
 {"rooms": 2, "entries": 2, "types": {"LIGHT": 1, "AIR_CONDITION": 1}}

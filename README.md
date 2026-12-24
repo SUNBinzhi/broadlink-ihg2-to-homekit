@@ -6,13 +6,13 @@
 
 ## 下载桌面版
 
-| 电脑 | 下载 IHG2 Checker 1.1 | 解压后打开 |
+| 电脑 | 下载 IHG2 Checker 1.2 | 解压后打开 |
 | --- | --- | --- |
-| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-macOS-arm64.zip) | IHG2.app |
-| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-macOS-x64.zip) | IHG2.app |
-| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-Windows-x64.zip) | IHG2.exe |
+| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-macOS-arm64.zip) | IHG2.app |
+| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-macOS-x64.zip) | IHG2.app |
+| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-Windows-x64.zip) | IHG2.exe |
 
-桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-SHA256.txt)，有疑虑时使用源码版。
+桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-SHA256.txt)，有疑虑时使用源码版。
 
 ![Mac 桌面版，使用虚构设备](docs/images/ihg2-mac.jpg)
 
@@ -26,7 +26,7 @@
 
 ## 在电脑上先试一盏灯
 
-第一次打开会显示两台虚构设备，不会联网。日常控制仍需安装下面的 HA 集成。
+第一次打开会显示三个房间的六台虚构设备，不会联网。点右上角「全部房间」可按房间筛选。日常控制仍需安装下面的 HA 集成。
 
 1. 按[文件准备说明](docs/02-capture.md)取得自己账号的设备清单和会话。放在仓库外的私人目录。**不要发给 AI，也不要上传到 GitHub。**
 2. 选择 `devices.json`，对照小程序核对房间和设备。清单里的总灯组、单灯和场景可能并存，条目数不能当作灯泡数。
