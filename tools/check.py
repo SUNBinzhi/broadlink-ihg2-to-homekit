@@ -74,6 +74,14 @@ def session(data):
     return match[1], {k: headers[k] for k in HEADERS}, data["cookie"]
 
 
+def tls_context():
+    context = ssl.create_default_context()
+    if getattr(sys, "frozen", False):
+        import certifi
+        context.load_verify_locations(certifi.where())
+    return context
+
+
 def query(raw, row):
     host, headers, cookie = session(raw)
     inventory([row])
@@ -83,7 +91,7 @@ def query(raw, row):
     body = {"header": {"name": "ReportStateRequest", "namespace": "DuerOS.ConnectedHome.Query",
                        "messageId": f"wxmini_{random.randrange(10**9, 10**10)}", "payloadVersion": "1"},
             "payload": {"cookie": cookie, "appliance": device, "applianceId": device["applianceId"]}}
-    conn = HTTPSConnection(host, timeout=12, context=ssl.create_default_context())
+    conn = HTTPSConnection(host, timeout=12, context=tls_context())
     try:
         conn.request("POST", PATH, json.dumps(body).encode(), {**headers, "Content-Type": "application/json"})
         response = conn.getresponse()
@@ -116,7 +124,7 @@ def counts(rows):
     return {"rooms": len({d["roomName"] for d in rows}), "entries": len(rows), "types": dict(kinds)}
 
 
-def gui():
+def gui(self_test=False):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
@@ -218,6 +226,12 @@ def gui():
     run.pack(side="left", padx=2)
     ttk.Button(bottom, text="复制匿名报告", command=copy).pack(side="right")
     choose("demo")
+    if self_test:
+        root.update()
+        ok = (len(table.get_children()) == 2 and run.instate(["disabled"])
+              and root.winfo_ismapped() and tls_context().cert_store_stats()["x509_ca"] > 0)
+        root.destroy()
+        raise SystemExit(0 if ok else 1)
     root.mainloop()
 
 
@@ -225,11 +239,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", type=Path, metavar="DEVICES")
     parser.add_argument("--demo", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("--self-test", action="store_true")
+    args, unknown = parser.parse_known_args()
+    if any(not arg.startswith("-psn_") for arg in unknown):
+        parser.error("unknown argument")
     if args.offline or args.demo:
         try:
             print(json.dumps(counts(inventory(load(args.offline or DEMO)))))
         except Issue as exc:
             sys.exit(str(exc))
     else:
-        gui()
+        gui(args.self_test)
