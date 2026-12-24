@@ -6,7 +6,7 @@
 开发商预装、只能用微信小程序「全屋智控」控制、网关型号 IC.IHG2 的博联全屋智能。
 
 ## 文档
-- [桌面检查工具](docs/checker.md) macOS 和 Windows 小程序窗口名称预览、已有会话云端发现、单设备状态查询和匿名报告
+- [桌面检查工具](docs/checker.md) macOS 和 Windows 本机诊断事件监听、已有会话云端发现、单设备状态查询和匿名报告
 - [CHANGELOG](CHANGELOG.md) 0.6.0 升级与回退
 - [README](README.md): 总览、适用人群、五步走、HACS 安装
 - [01 硬件与识别](docs/01-hardware.md): 架构、自检清单、成本

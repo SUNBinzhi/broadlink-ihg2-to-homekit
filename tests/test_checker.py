@@ -136,3 +136,28 @@ class Checker(unittest.TestCase):
             finally:
                 rx.close()
             self.assertFalse(path.exists())
+
+    def test_adapter_to_receiver(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from tools import listener as l
+        host = "app-service-chn-test.ibroadlink.com"
+        req = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH)
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"active.json"
+            with patch.object(l.events, "descriptor", return_value=path):
+                adapter = l.events.Adapter()
+                rx = l.Listener()
+                try:
+                    for name in ["ReportStateConfirmation", "DiscoverAppliancesResponse"]:
+                        data = dict(header=dict(name=name), payload=dict(discoveredAppliances=self.rows))
+                        res = SimpleNamespace(status_code=200, content=json.dumps(data).encode())
+                        adapter.response(SimpleNamespace(request=req, response=res))
+                    self.assertEqual(rx.messages.get(timeout=3), ("activity", host, []))
+                    kind, service, rows = rx.messages.get(timeout=3)
+                    self.assertEqual((kind, service, len(rows)), ("inventory", host, 2))
+                    self.assertNotIn("dummy", str(rows))
+                finally:
+                    rx.close()
+                self.assertIsNone(l.events.active())
