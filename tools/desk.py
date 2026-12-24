@@ -285,6 +285,44 @@ class Desk:
                 messagebox.showwarning("查询未通过", self.results[i])
         finish()
 
+    def switch_test(self):
+        i = self.selected
+        if self.demo or not self.credentials or self.busy:
+            return
+        d = self.rows[i]
+        if not {"turnOn", "turnOff"} <= set(d.get("actions") or []):
+            messagebox.showwarning("不支持开关测试", "这台设备没有标准的开关动作（可能是传感器或场景），不能用这个按钮测试。")
+            return
+        if not messagebox.askokcancel("开关测试",
+                f"{d['roomName']} / {d['friendlyName']}\n\n"
+                "会先读当前状态，再发送相反的开关指令（开↔关），最后回读确认。\n"
+                "这会让家里的真实设备动作——请留意它是否真的开关了。\n\n继续？"):
+            return
+        self.busy = True
+        self.notice = ""
+        self.paint()
+        task = self.pool.submit(self.api.switch_test, self.credentials, d)
+
+        def finish():
+            if not task.done():
+                self.root.after(120, finish)
+                return
+            try:
+                self.results[i] = task.result()
+            except self.api.Issue as exc:
+                self.results[i] = str(exc)
+            except Exception:
+                self.results[i] = "开关测试失败。"
+            self.busy = False
+            self.offset = min(self.offset, self.visible.index(i))
+            self.offset = max(self.offset, self.visible.index(i)-self.page+1)
+            self.select(i)
+            if self.results[i].startswith("开关测试成功"):
+                messagebox.showinfo("开关测试成功", self.results[i])
+            else:
+                messagebox.showwarning("开关测试未通过", self.results[i])
+        finish()
+
     def quit(self):
         self.stop_scan()
         self.root.destroy()
@@ -481,7 +519,7 @@ class Desk:
                     self.filter(None)
                     messagebox.showinfo("已抓到设备清单",
                         f"收到 {len(full)} 台设备，并取得了当前会话。\n"
-                        "点「另存清单」保存 devices.json，点「保存会话」保存 session.json。\n"
+                        "点「保存文件」一次保存 devices.json 和 session.json。\n"
                         "两个文件只用于自己的 Home Assistant，请勿分享。")
                     if getattr(self, "ca_new", False):
                         self.ca_new = False
@@ -508,6 +546,42 @@ class Desk:
             self.paint()
             self.root.after(300, poll)
         poll()
+
+    def save_all(self):
+        if self.busy or not self.credentials or self.demo or self.preview:
+            return
+        if not messagebox.askokcancel("保存接入文件",
+                "接下来会选一个文件夹，把两个文件写进去：\n\n"
+                "  devices.json   设备清单（含设备 ID 与私有字段）\n"
+                "  session.json   登录会话（等于整屋钥匙）\n\n"
+                "这两个文件只给自己用：不要发给别人，也不要上传到 GitHub。\n继续？"):
+            return
+        folder = filedialog.askdirectory(title="选择保存文件夹（写入 devices.json 和 session.json）")
+        if not folder:
+            return
+        folder = Path(folder)
+        targets = [folder / "devices.json", folder / "session.json"]
+        existing = [p.name for p in targets if p.exists()]
+        if existing and not messagebox.askyesno("文件已存在", "、".join(existing) + " 已存在，要覆盖吗？"):
+            return
+        try:
+            import os
+            for path, data in zip(targets, (self.rows, self.credentials)):
+                with open(path, "w", encoding="utf-8") as f:
+                    self.api.json.dump(data, f, ensure_ascii=False, indent=2)
+                os.chmod(path, 0o600)
+        except OSError:
+            messagebox.showwarning("未能保存", "文件夹不可写，请换一个位置再试。")
+            return
+        messagebox.showinfo("已保存两个文件",
+            f"已保存到：\n{folder}\n\n"
+            f"devices.json（{len(self.rows)} 条）\n"
+            "session.json\n\n"
+            "下一步：\n"
+            "1) 把这两个文件复制到 HA 的 /config/cloudthink_broadlink/ 目录\n"
+            "2) 重启 Home Assistant\n"
+            "3) 设置 → 设备与服务 → 添加集成 → CloudThink BroadLink → 选房间\n"
+            "   详见仓库 docs/04-home-assistant.md")
 
     def save_session(self):
         if not self.credentials or self.busy:
@@ -621,8 +695,8 @@ class Desk:
         c.create_line(26,h-82,274,h-82,fill="#34446B")
         c.create_arc(29,h-61,39,h-46,start=0,extent=180,outline="#A4B6EA",style="arc",width=1.6)
         c.create_rectangle(27,h-54,41,h-44,outline="#A4B6EA",width=1.5)
-        self.label(c, 51, h-52, "仅在确认查询时访问博联云", 13, "#D6DEFA")
-        self.label(c, 51, h-30, "不会发送开关或调温指令", 12, "#A4B6DA")
+        self.label(c, 51, h-52, "默认只读；开关测试需确认", 13, "#D6DEFA")
+        self.label(c, 51, h-30, "一次只动你选中的那台设备", 12, "#A4B6DA")
 
     def icon(self, c, x, y, kind):
         _, bg, fg = KIND.get(kind, KIND["OTHER"])
@@ -694,8 +768,14 @@ class Desk:
             self.label(c, 94, y+12, KIND.get(kind, KIND["OTHER"])[0], 12, MUTED)
             self.label(c, int(w*.49), y, d["roomName"], 14, INK, limit=int(w*.51)-169)
             result = self.results.get(i)
-            txt, color = ("未测试", MUTED) if not result else (
-                ("可读取", "#08795F") if result.startswith("状态查询成功") else ("未通过", "#BB4A3C"))
+            if not result:
+                txt, color = "未测试", MUTED
+            elif result.startswith("状态查询成功"):
+                txt, color = "可读取", "#08795F"
+            elif result.startswith("开关测试成功"):
+                txt, color = "可开关", "#08795F"
+            else:
+                txt, color = "未通过", "#BB4A3C"
             if self.preview:
                 txt, color = "已发现", MUTED
             if active and self.busy and not self.scanning:
@@ -720,12 +800,12 @@ class Desk:
         if not self.demo:
             self.label(c, 153, h-43, "返回示例", 13, MUTED)
             self.hit(c, 146, h-63, 70, 40, lambda: self.choose("demo"))
-        if self.cloud or self.preview:
+        if self.preview:
             self.label(c, 239, h-43, "另存清单", 13, BLUE)
             self.hit(c, 230, h-63, 82, 40, self.export_list)
-        if self.credentials and not self.demo:
-            self.label(c, 330, h-43, "保存会话", 13, BLUE)
-            self.hit(c, 322, h-63, 80, 40, self.save_session)
+        elif self.credentials and not self.demo:
+            self.label(c, 239, h-43, "保存文件", 13, BLUE)
+            self.hit(c, 230, h-63, 82, 40, self.save_all)
         if self.scanning:
             action, title = self.stop_scan, "停止监听"
         elif self.demo:
@@ -739,6 +819,10 @@ class Desk:
         self.box(c, w-191, h-65, 159, 44, BLUE if not self.busy or self.scanning else MUTED, 12)
         self.label(c, w-111, h-43, title, 15, PAPER, True, "center")
         self.hit(c, w-191, h-65, 159, 44, action)
+        if self.credentials and not self.demo and not self.preview and not self.scanning:
+            self.box(c, w-345, h-65, 145, 44, "#EEF2FF", 12)
+            self.label(c, w-272, h-43, "开关测试", 14, BLUE, True, "center")
+            self.hit(c, w-345, h-65, 145, 44, self.switch_test)
 
     def rooms(self):
         return set(d["roomName"] for d in self.rows)

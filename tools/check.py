@@ -7,6 +7,7 @@ import random
 import re
 import ssl
 import sys
+import time
 from collections import Counter
 from http.client import HTTPSConnection
 from pathlib import Path
@@ -151,6 +152,79 @@ def request(host, headers, body, discovery=False):
         raise Issue("响应格式不符，无法确认状态。") from None
     finally:
         conn.close()
+
+
+def _post(host, headers, body):
+    """POST one DuerOS body and return the decoded JSON (errors -> Issue)."""
+    conn = HTTPSConnection(host, timeout=12, context=tls_context())
+    try:
+        conn.request("POST", PATH, json.dumps(body).encode(), {**headers, "Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status in (401, 403):
+            raise Issue("授权被拒，请核对账号权限及会话有效期。")
+        if response.status != 200:
+            raise Issue(f"云端返回 HTTP {response.status}，未跟随重定向。")
+        content = response.read(1_048_577)
+        if len(content) > 1_048_576:
+            raise Issue("云端响应过大，未载入。")
+        return json.loads(content)
+    except Issue:
+        raise
+    except ssl.SSLError:
+        raise Issue("TLS 校验失败，请检查系统时间和证书环境。") from None
+    except OSError:
+        raise Issue("网络连接失败或超时，请检查 DNS 和网络。") from None
+    except Exception:
+        raise Issue("响应格式不符，无法确认状态。") from None
+    finally:
+        conn.close()
+
+
+def state_attributes(raw, row):
+    """Read one device state and return its attributes as a name -> value dict."""
+    host, headers, cookie = session(raw)
+    inventory([row])
+    if "<REDACTED>" in json.dumps(row):
+        raise Issue("示例或脱敏设备不能联网测试。")
+    device = {key: row[key] for key in ("additionalApplianceDetails", "applianceId")}
+    body = {"header": {"name": "ReportStateRequest", "namespace": "DuerOS.ConnectedHome.Query",
+                       "messageId": f"wxmini_{random.randrange(10**9, 10**10)}", "payloadVersion": "1"},
+            "payload": {"cookie": cookie, "appliance": device, "applianceId": device["applianceId"]}}
+    data = _post(host, headers, body)
+    if data.get("header", {}).get("name") != "ReportStateConfirmation":
+        raise Issue("未得到状态确认，请核对协议和会话。")
+    attrs = data.get("payload", {}).get("attributes")
+    if not isinstance(attrs, list) or not attrs:
+        raise Issue("云端没有返回可用属性，请换一台实体设备。")
+    return {str(item.get("name")): item.get("value") for item in attrs if isinstance(item, dict)}
+
+
+def switch_test(raw, row):
+    """Read the on/off state, send the opposite command and confirm by re-reading."""
+    if not {"turnOn", "turnOff"} <= set(row.get("actions") or []):
+        raise Issue("这台设备没有标准的开关动作，不能做开关测试。")
+    attrs = state_attributes(raw, row)
+    state = str(attrs.get("turnOnState", "")).upper()
+    if state not in ("ON", "OFF"):
+        raise Issue("读不到开关状态，无法做开关测试。")
+    host, headers, cookie = session(raw)
+    device = {key: row[key] for key in ("additionalApplianceDetails", "applianceId")}
+    name = "TurnOffRequest" if state == "ON" else "TurnOnRequest"
+    body = {"header": {"name": name, "namespace": "DuerOS.ConnectedHome.Control",
+                       "messageId": f"wxmini_{random.randrange(10**9, 10**10)}", "payloadVersion": "1"},
+            "payload": {"cookie": cookie, "appliance": device, "applianceId": device["applianceId"]}}
+    data = _post(host, headers, body)
+    reply = str(data.get("header", {}).get("name", ""))
+    if not reply.endswith("Confirmation"):
+        raise Issue("云端没有确认这条开关指令。")
+    target = "OFF" if state == "ON" else "ON"
+    now = state
+    for _ in range(4):
+        time.sleep(1.2)
+        now = str(state_attributes(raw, row).get("turnOnState", "")).upper()
+        if now == target:
+            return f"开关测试成功：{state} → {now}。请以现场设备为准。"
+    raise Issue(f"指令已发送，但回读仍是 {now or '未知'}。请确认设备实际状态。")
 
 
 def counts(rows):

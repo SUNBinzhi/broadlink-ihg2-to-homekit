@@ -251,6 +251,31 @@ class Checker(unittest.TestCase):
             self.assertEqual(item["kind"], "activity")
             self.assertEqual(item["session"]["cookie"], "ck")
 
+
+    @patch.object(c, "HTTPSConnection")
+    def test_switch_test(self, connect):
+        conn = connect.return_value
+        resp = conn.getresponse.return_value
+        resp.status = 200
+        on = dict(header=dict(name="ReportStateConfirmation"),
+                  payload=dict(attributes=[dict(name="turnOnState", value="ON")]))
+        conf = dict(header=dict(name="TurnOffConfirmation"), payload={})
+        off = dict(header=dict(name="ReportStateConfirmation"),
+                   payload=dict(attributes=[dict(name="turnOnState", value="OFF")]))
+        resp.read.side_effect = [json.dumps(x).encode() for x in (on, conf, off)]
+        row = dict(self.rows[0], actions=["turnOn", "turnOff"])
+        with patch.object(c.time, "sleep"):
+            msg = c.switch_test(self.session, row)
+        self.assertIn("开关测试成功", msg)
+        calls = conn.request.call_args_list
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(json.loads(calls[0].args[2])["header"]["name"], "ReportStateRequest")
+        self.assertEqual(json.loads(calls[1].args[2])["header"]["name"], "TurnOffRequest")
+        self.assertEqual(json.loads(calls[1].args[2])["header"]["namespace"],
+                         "DuerOS.ConnectedHome.Control")
+        self.assertRaises(c.Issue, c.switch_test, self.session,
+                          dict(self.rows[0], actions=["turnOn"]))
+
     def test_adapter_to_receiver(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

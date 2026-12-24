@@ -1,5 +1,14 @@
 # 版本记录
 
+## IHG2 Checker 1.8 · 开关测试 + 一键保存
+
+- 新增「开关测试」（选中设备 → 读取当前状态 → 发送相反的 TurnOn/TurnOff → 回读确认成功/失败）。
+  仅支持 actions 含 turnOn+turnOff 的设备；每次先弹确认框；一次只动选中的那一台。
+- 「另存清单」+「保存会话」合并为「保存文件」：选一个文件夹，一次写入 devices.json 和 session.json
+  （0600，已存在会询问覆盖），并提示下一步（放进 /config/cloudthink_broadlink/ → 重启 HA → 添加集成）。
+- 列表结果新增「可开关」；侧栏底部提示改为「默认只读；开关测试需确认」。
+
+
 ## IHG2 Checker 1.7 · 跳过未命名的场景面板记录
 
 云端 discoveredAppliances 里混有 11 条未命名场景面板记录（friendlyName 为空、applianceTypes 为 ['']）。
