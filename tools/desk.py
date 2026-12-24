@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 import time
 import listener
+import wechat_capture
 import queue
 import tkinter as tk
 from tkinter import filedialog, font, messagebox
@@ -102,6 +103,11 @@ class Desk:
         self.right.pack(fill="both", expand=True)
         self.busy = False
         self.scanning = self.preview = self.cloud = False
+        self.capture = None
+        try:
+            wechat_capture.recover()
+        except Exception:
+            pass
         self.buttons = []
         self.focus = -1
         self.notice = ""
@@ -286,8 +292,17 @@ class Desk:
     def stop_scan(self):
         if self.scanning:
             self.scanning = self.busy = False
+            self.end_capture()
             self.receiver.close()
             self.paint()
+
+    def end_capture(self):
+        capture, self.capture = self.capture, None
+        if capture is not None:
+            try:
+                capture.stop()
+            except Exception:
+                pass
 
     def listen(self):
         if self.busy:
@@ -338,7 +353,7 @@ class Desk:
                 return
             while True:
                 try:
-                    kind, source, rows = rx.messages.get_nowait()
+                    kind, source, rows, _extra = rx.messages.get_nowait()
                 except queue.Empty:
                     break
                 last_seen = now
@@ -367,6 +382,136 @@ class Desk:
             self.paint()
             self.root.after(300, poll)
         poll()
+
+    def wechat_listen(self):
+        if self.busy:
+            return
+        if not messagebox.askokcancel("微信监听 · 自动抓取设备清单",
+                "将临时启动本机 mitmproxy，并把系统 HTTP(S) 代理指向 127.0.0.1，结束后自动恢复。\n"
+                "首次使用需要信任 mitmproxy 根证书（macOS 会要求管理员密码）。\n\n"
+                "继续后请在电脑版微信打开「全屋智控」的设备列表。\n"
+                "抓到的会话和设备清单只保存在本机，请勿分享。"):
+            return
+        binary = wechat_capture.find_mitmdump()
+        if not binary:
+            messagebox.showwarning("未找到 mitmproxy",
+                "自动监听需要本机已安装 mitmproxy：\n\n"
+                "macOS 终端：brew install mitmproxy\n"
+                "Windows：到 mitmproxy.org 下载安装（或 pip install mitmproxy）\n\n"
+                "装好后重新打开本工具。也可使用「插件监听」接入已有诊断环境。")
+            return
+        addon = wechat_capture.addon_path()
+        if not addon:
+            messagebox.showwarning("缺少插件文件", "未找到 ihg_events.py，请完整解压 ZIP 后再启动。")
+            return
+        try:
+            rx = self.receiver = listener.Listener()
+        except FileExistsError:
+            messagebox.showwarning("已有监听任务", "请先停止其他窗口的任务，或等 90 秒后重试。")
+            return
+        except OSError:
+            messagebox.showwarning("启动失败", "无法建立本机监听，请检查本机缓存目录和端口权限。")
+            return
+        capture = wechat_capture.Capture(binary, addon)
+        try:
+            capture.start_process()
+        except wechat_capture.Issue as exc:
+            rx.close()
+            messagebox.showwarning("代理未能启动", str(exc))
+            return
+        if not wechat_capture.ca_trusted():
+            if not messagebox.askokcancel("需要信任 mitmproxy 根证书",
+                    "自动监听需要系统信任 mitmproxy 的根证书，否则读不到 HTTPS 内容。\n"
+                    "接下来会弹出系统授权窗口（macOS 需输入开机密码）。\n\n继续吗？"):
+                capture.stop()
+                rx.close()
+                return
+            try:
+                wechat_capture.install_ca()
+                self.ca_new = True
+            except wechat_capture.Issue as exc:
+                capture.stop()
+                rx.close()
+                messagebox.showwarning("证书未安装", str(exc))
+                return
+        try:
+            capture.apply_proxy()
+        except wechat_capture.Issue as exc:
+            capture.stop()
+            rx.close()
+            messagebox.showwarning("系统代理未设置", str(exc))
+            return
+        self.capture = capture
+        self.busy = self.scanning = True
+        self.listen_status = "代理已开启，请在微信打开「全屋智控」设备列表"
+        self.until = rx.until
+        self.paint()
+        self.wechat_poll(rx)
+
+    def wechat_poll(self, rx):
+        def poll():
+            if not self.scanning or self.receiver is not rx:
+                return
+            if time.monotonic() >= rx.until:
+                self.stop_scan()
+                messagebox.showinfo("微信监听结束",
+                    "90 秒内没有收到设备清单。\n"
+                    "请确认已打开电脑版微信 →「全屋智控」→ 设备列表，然后重试。")
+                return
+            while True:
+                try:
+                    kind, source, rows, extra = rx.messages.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "capture":
+                    try:
+                        full = self.api.inventory(rows)
+                        self.api.session(extra)
+                    except self.api.Issue as exc:
+                        self.listen_status = str(exc)
+                        continue
+                    self.stop_scan()
+                    self.demo = self.preview = False
+                    self.cloud = True
+                    self.rows, self.credentials, self.results = full, extra, {}
+                    self.filter(None)
+                    messagebox.showinfo("已抓到设备清单",
+                        f"收到 {len(full)} 台设备，并取得了当前会话。\n"
+                        "点「另存清单」保存 devices.json，点「保存会话」保存 session.json。\n"
+                        "两个文件只用于自己的 Home Assistant，请勿分享。")
+                    if getattr(self, "ca_new", False):
+                        self.ca_new = False
+                        if messagebox.askokcancel("移除 mitmproxy 根证书？",
+                                "本次监听临时信任了 mitmproxy 根证书。\n"
+                                "不再监听时建议现在移除，恢复系统原来的信任设置。\n"
+                                "（移除后下次监听会再次要求授权。）"):
+                            wechat_capture.remove_ca()
+                    return
+                if kind == "inventory":
+                    self.listen_status = "收到接口事件，等待完整清单…"
+                if kind == "ready":
+                    self.listen_status = "已连接，请在微信打开「全屋智控」设备列表"
+            self.paint()
+            self.root.after(300, poll)
+        poll()
+
+    def save_session(self):
+        if not self.credentials or self.busy:
+            return
+        if not messagebox.askokcancel("保存会话",
+                "session.json 含有登录会话，拿到它就能读取并控制你的设备。\n"
+                "只保存在自己的电脑上：不要发给别人，也不要上传到 GitHub。"):
+            return
+        target = filedialog.asksaveasfilename(initialfile="session.json", defaultextension=".json")
+        if not target:
+            return
+        try:
+            import os
+            with open(target, "x", encoding="utf-8",
+                      opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+                self.api.json.dump(self.credentials, f, ensure_ascii=False, indent=2)
+        except OSError:
+            messagebox.showwarning("未能保存", "请选择可写目录和新的文件名，不覆盖已有文件。")
 
     def cloud_list(self):
         if self.busy:
@@ -443,21 +588,22 @@ class Desk:
         self.label(c, 26, 33, "IHG2", 22, PAPER, True)
         self.label(c, 91, 34, "博联全屋智控", 13, "#DAE2FF")
         self.label(c, 26, 281, "发现设备", 24, PAPER, True)
-        self.label(c, 26, 316, "监听本机事件，或用已有授权查询。", 13, "#BCC9ED")
+        self.label(c, 26, 316, "一键微信监听，或用已有授权查询。", 13, "#BCC9ED")
         for j, (title, hint, action) in enumerate([
-            ("开始监听", "接收诊断插件的发现事件", self.listen),
-            ("云端发现", "用已有会话获取设备 ID", self.cloud_list)]):
-            y = 342 + j*69
-            self.box(c, 22, y, 256, 59, "#263761", 12)
-            self.label(c, 39, y+19, title, 15, PAPER, True)
-            self.label(c, 39, y+41, hint, 12, "#B6C4E9")
-            c.create_line(251,y+25,256,y+30,251,y+35,fill="#A9BDE8",width=1.5)
-            self.hit(c, 22, y, 256, 59, action)
-        self.label(c, 30, 492, "本地清单", 13, PAPER)
-        self.hit(c, 22, 476, 95, 32, lambda: self.choose("devices"))
+            ("微信监听", "自动抓取小程序设备清单", self.wechat_listen),
+            ("云端发现", "用已有会话获取设备 ID", self.cloud_list),
+            ("插件监听", "接收诊断插件的发现事件", self.listen)]):
+            y = 338 + j*60
+            self.box(c, 22, y, 256, 52, "#263761", 12)
+            self.label(c, 39, y+17, title, 15, PAPER, True)
+            self.label(c, 39, y+37, hint, 11, "#B6C4E9")
+            c.create_line(251,y+22,256,y+27,251,y+32,fill="#A9BDE8",width=1.5)
+            self.hit(c, 22, y, 256, 52, action)
+        self.label(c, 30, 536, "本地清单", 13, PAPER)
+        self.hit(c, 22, 520, 95, 32, lambda: self.choose("devices"))
         if not self.demo and not self.preview:
-            self.label(c, 159, 492, "更换会话" if self.credentials else "载入会话", 13, PAPER)
-            self.hit(c, 150, 476, 106, 32, lambda: self.choose("session"))
+            self.label(c, 159, 536, "更换会话" if self.credentials else "载入会话", 13, PAPER)
+            self.hit(c, 150, 520, 106, 32, lambda: self.choose("session"))
         c.create_line(26,h-82,274,h-82,fill="#34446B")
         c.create_arc(29,h-61,39,h-46,start=0,extent=180,outline="#A4B6EA",style="arc",width=1.6)
         c.create_rectangle(27,h-54,41,h-44,outline="#A4B6EA",width=1.5)
@@ -563,10 +709,13 @@ class Desk:
         if self.cloud or self.preview:
             self.label(c, 239, h-43, "另存清单", 13, BLUE)
             self.hit(c, 230, h-63, 82, 40, self.export_list)
+        if self.credentials and not self.demo:
+            self.label(c, 330, h-43, "保存会话", 13, BLUE)
+            self.hit(c, 322, h-63, 80, 40, self.save_session)
         if self.scanning:
             action, title = self.stop_scan, "停止监听"
         elif self.demo:
-            action, title = self.listen, "开始监听"
+            action, title = self.wechat_listen, "微信监听"
         elif self.preview:
             action, title = self.cloud_list, "云端发现"
         elif not self.credentials:
@@ -604,4 +753,5 @@ class Desk:
             self.root.mainloop()
         finally:
             if self.scanning:
+                self.end_capture()
                 self.receiver.close()

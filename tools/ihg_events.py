@@ -12,7 +12,9 @@ import time
 
 PATH = "/appfront/v1/houseproxy/v1/dueros"
 HOST = r"app-service-chn-[a-z0-9-]+\.ibroadlink\.com"
-LIMIT = 2**20
+LIMIT = 4 * 2**20
+SESSION_HEADERS = ("loginsession", "userid", "familyid", "licenseid",
+                   "activationcode", "companyid")
 
 
 def descriptor():
@@ -39,6 +41,27 @@ def select_rows(rows):
         ids.add(row["applianceId"])
         clean.append(row)
     return clean
+
+
+def session_of(req):
+    """Return the mini-program session carried by this request, or None.
+
+    Only ever handed to the local listener over loopback, never sent anywhere.
+    """
+    try:
+        body = json.loads(req.content.decode("utf-8"))
+        cookie = body["payload"]["cookie"]
+    except (AttributeError, TypeError, ValueError, KeyError, RecursionError):
+        return None
+    if not isinstance(cookie, str) or not cookie or len(cookie) > 8192:
+        return None
+    headers = {}
+    for name in SESSION_HEADERS:
+        value = req.headers.get(name)
+        if not isinstance(value, str) or not value.strip() or len(value) > 8192:
+            return None
+        headers[name] = value
+    return {"url": "https://" + req.host + req.path, "headers": headers, "cookie": cookie}
 
 
 def event(host, data):
@@ -108,8 +131,16 @@ class Adapter:
         try:
             raw = flow.response.content
             if raw and len(raw) <= 16 * LIMIT:
-                send(config, event(req.host, json.loads(raw)))
-        except (TypeError, ValueError, RecursionError, OSError):
+                data = json.loads(raw)
+                item = event(req.host, data)
+                send(config, item)
+                if item and item["kind"] == "inventory":
+                    rows = data.get("payload", {}).get("discoveredAppliances")
+                    session = session_of(req)
+                    if session and isinstance(rows, list) and 0 < len(rows) <= 4000:
+                        send(config, {"kind": "capture", "host": req.host,
+                                      "rows": rows, "session": session})
+        except (TypeError, ValueError, RecursionError, OSError, AttributeError):
             pass
 
 

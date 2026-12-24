@@ -60,10 +60,15 @@ class Listener:
                     continue
                 kind = msg["kind"]
                 if kind == "ready" or kind == "invalid":
-                    self.messages.put_nowait((kind, None, []))
+                    self.messages.put_nowait((kind, None, [], None))
                 elif kind in ("inventory", "activity") and re.fullmatch(events.HOST, msg["host"]):
                     rows = events.select_rows(msg["rows"]) if kind == "inventory" else []
-                    self.messages.put_nowait((kind, msg["host"], rows))
+                    self.messages.put_nowait((kind, msg["host"], rows, None))
+                elif kind == "capture" and re.fullmatch(events.HOST, msg["host"]):
+                    rows, session = msg.get("rows"), msg.get("session")
+                    if (isinstance(rows, list) and 0 < len(rows) <= 4000
+                            and isinstance(session, dict)):
+                        self.messages.put_nowait((kind, msg["host"], rows, session))
             except (OSError, TypeError, KeyError, ValueError, RecursionError, queue.Full):
                 continue
         self.close()

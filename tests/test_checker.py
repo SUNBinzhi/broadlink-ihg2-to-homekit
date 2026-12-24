@@ -130,12 +130,93 @@ class Checker(unittest.TestCase):
                 l.events.send(dict(config,token="wrong"),dict(kind="ready"))
                 l.events.send(config,dict(kind="activity",host="example.org"))
                 l.events.send(config,dict(kind="inventory",rows=self.rows,host="app-service-chn-test.ibroadlink.com"))
-                kind, host, rows = rx.messages.get(timeout=3)
+                kind, host, rows, extra = rx.messages.get(timeout=3)
                 self.assertEqual((kind,len(rows)), ("inventory",2))
+                self.assertIsNone(extra)
                 self.assertNotIn("additionalApplianceDetails", rows[0])
             finally:
                 rx.close()
             self.assertFalse(path.exists())
+
+
+    def test_session_capture(self):
+        from tools import ihg_events as events
+        from types import SimpleNamespace
+        host = "app-service-chn-test.ibroadlink.com"
+        hdrs = {k: "value-" + k for k in events.SESSION_HEADERS}
+        req = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH,
+                              headers=hdrs,
+                              content=json.dumps({"payload": {"cookie": "cookieval"}}).encode())
+        got = events.session_of(req)
+        self.assertEqual(got["cookie"], "cookieval")
+        self.assertEqual(got["headers"]["loginsession"], "value-loginsession")
+        self.assertEqual(got["url"], "https://" + host + c.PATH)
+        self.assertEqual(c.session(got)[0], host)
+        bad = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH,
+                              headers={}, content=req.content)
+        self.assertIsNone(events.session_of(bad))
+
+    def test_adapter_sends_capture(self):
+        from tools import ihg_events as events
+        from types import SimpleNamespace
+        host = "app-service-chn-test.ibroadlink.com"
+        headers = {k: "v" for k in events.SESSION_HEADERS}
+        req = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH,
+                              headers=headers,
+                              content=json.dumps({"payload": {"cookie": "cookieval"}}).encode())
+        data = dict(header=dict(name="DiscoverAppliancesResponse"),
+                    payload=dict(discoveredAppliances=self.rows))
+        res = SimpleNamespace(status_code=200, content=json.dumps(data).encode())
+        with patch.object(events, "active", return_value={"port": 1}), \
+                patch.object(events, "send") as send:
+            events.Adapter().response(SimpleNamespace(request=req, response=res))
+            kinds = [call.args[1]["kind"] for call in send.call_args_list]
+            self.assertEqual(kinds, ["inventory", "capture"])
+            cap = send.call_args_list[1].args[1]
+            self.assertEqual(cap["session"]["cookie"], "cookieval")
+            self.assertEqual(len(cap["rows"]), 2)
+            self.assertIn("additionalApplianceDetails", cap["rows"][0])
+
+    def test_listener_accepts_capture(self):
+        from tools import listener as l
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "active.json"
+            rx = l.Listener(path)
+            try:
+                with patch.object(l.events, "descriptor", return_value=path):
+                    config = l.events.active()
+                l.events.send(config, dict(kind="capture", host="app-service-chn-test.ibroadlink.com",
+                                           rows=self.rows, session={"cookie": "x", "headers": {}}))
+                kind, host, rows, session = rx.messages.get(timeout=3)
+                self.assertEqual((kind, len(rows)), ("capture", 2))
+                self.assertEqual(session["cookie"], "x")
+            finally:
+                rx.close()
+
+    def test_proxy_snapshot_parsing(self):
+        from tools import wechat_capture as w
+        text = "Enabled: No\nServer: 127.0.0.1\nPort: 8080\nAuthenticated Proxy Enabled: 0\n"
+        self.assertEqual(w._parse_mac_proxy(text),
+                         {"enabled": False, "server": "127.0.0.1", "port": 8080})
+        text = "Enabled: Yes\nServer: 10.0.0.5\nPort: 3128\n"
+        self.assertEqual(w._parse_mac_proxy(text),
+                         {"enabled": True, "server": "10.0.0.5", "port": 3128})
+
+
+    def test_recovery_writes_and_restores(self):
+        from tools import wechat_capture as w
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            with patch.object(w, "cache_dir", return_value=Path(directory)), \
+                    patch.object(w, "proxy_restore") as restore:
+                w._write_recovery({"Wi-Fi": {"web": {"enabled": False}}}, 0)
+                self.assertTrue(w.recover())
+                restore.assert_called_once()
+                self.assertFalse(w._recovery_path().exists())
+                self.assertFalse(w.recover())
 
     def test_adapter_to_receiver(self):
         from pathlib import Path
@@ -154,9 +235,10 @@ class Checker(unittest.TestCase):
                         data = dict(header=dict(name=name), payload=dict(discoveredAppliances=self.rows))
                         res = SimpleNamespace(status_code=200, content=json.dumps(data).encode())
                         adapter.response(SimpleNamespace(request=req, response=res))
-                    self.assertEqual(rx.messages.get(timeout=3), ("activity", host, []))
-                    kind, service, rows = rx.messages.get(timeout=3)
+                    self.assertEqual(rx.messages.get(timeout=3), ("activity", host, [], None))
+                    kind, service, rows, extra = rx.messages.get(timeout=3)
                     self.assertEqual((kind, service, len(rows)), ("inventory", host, 2))
+                    self.assertIsNone(extra)
                     self.assertNotIn("dummy", str(rows))
                 finally:
                     rx.close()

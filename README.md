@@ -6,17 +6,17 @@
 
 ## 下载桌面版
 
-| 电脑 | 下载 IHG2 Checker 1.4 | 解压后打开 |
+| 电脑 | 下载 IHG2 Checker 1.5 | 解压后打开 |
 | --- | --- | --- |
-| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.4-macOS-arm64.zip) | IHG2.app |
-| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.4-macOS-x64.zip) | IHG2.app |
-| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.4-Windows-x64.zip) | IHG2.exe |
+| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.0/IHG2-Checker-1.5-macOS-arm64.zip) | IHG2.app |
+| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.0/IHG2-Checker-1.5-macOS-x64.zip) | IHG2.app |
+| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.0/IHG2-Checker-1.5-Windows-x64.zip) | IHG2.exe |
 
-桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.4-SHA256.txt)，有疑虑时使用源码版。
+桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.7.0/IHG2-Checker-1.5-SHA256.txt)，有疑虑时使用源码版。
 
-**1.4 移除了窗口识别。** 桌面工具可接收已授权诊断环境的设备发现事件。ZIP 包含程序和插件，未包含 mitmproxy。只有电脑版微信时，工具无法直接读取加密通信。
+**1.5 新增「微信监听」**：桌面工具会自己启动 mitmproxy、临时设置系统代理；你只要在电脑版微信打开「全屋智控」的设备列表，就能拿到完整设备清单和会话，结束时自动恢复代理。首次需要信任 mitmproxy 根证书（会弹系统授权框）。ZIP 不含 mitmproxy，装上它才能用一键监听。
 
-![1.4 的两个发现入口和六台示例设备](docs/images/ihg2-mac.jpg)
+![1.5 的三个发现入口和六台示例设备](docs/images/ihg2-mac.jpg)
 
 [源码运行说明](docs/checker.md) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
 
@@ -28,17 +28,29 @@
 
 ## 第一次打开
 
-启动后是三个房间、六台虚构设备。看左侧的两个入口，根据手头的条件选一个。
+启动后是三个房间、六台虚构设备。左侧有三个入口，按手头的条件选一个。
+
+### 一键微信监听（推荐）
+
+前提：这台电脑装有 mitmproxy（`brew install mitmproxy`，或到 mitmproxy.org 下载；`pip install mitmproxy` 也可以）。
+
+1. 点「微信监听」。工具会启动本机 mitmproxy，并临时把系统 HTTP(S) 代理指到 127.0.0.1。
+2. 第一次使用要信任 mitmproxy 根证书：macOS 会弹管理员授权，Windows 弹 `certutil` 确认。拒绝授权就停止。
+3. 在电脑版微信打开「全屋智控」→ 设备列表。收到全屋发现响应后，工具列出完整设备清单并取得当时的会话。
+4. 结束时工具自动把系统代理恢复原样、关闭 mitmproxy。
+5. 点「另存清单」保存 `devices.json`，点「保存会话」保存 `session.json`——都只存到你选的位置。
+
+抓到的会话和完整清单只在本机。「微信监听」成功后，工具会问你要不要移除刚信任的根证书——不再监听时建议移除。90 秒内没收到清单时，重新进入小程序设备列表再试。
 
 ### 已有本机诊断环境
 
+如果你已经有自己配置好的 mitmproxy 诊断环境，可以不用一键监听：
+
 1. 首次使用，在自己有权调试的本机 mitmproxy 环境加载 ZIP 中的 [ihg_events.py](tools/ihg_events.py)。[连接说明](docs/checker.md)
-2. 点「开始监听」。显示「已连接」后，重新进入电脑版微信「全屋智控」的设备列表。无需录屏、滚动或逐台操作。
+2. 点「插件监听」。显示「已连接」后，重新进入电脑版微信「全屋智控」的设备列表。无需录屏、滚动或逐台操作。
 3. 若小程序发出全屋发现请求，工具收到响应就列出设备名称、ID、房间和类型，随后停止监听。90 秒内没有收到清单会保留原列表。按 Esc 可提前结束。
 
 单设备响应只证明接口有活动。若已有会话并在开始时同意查询，工具可以在同一服务地址出现活动后，查询**该会话对应家庭**的清单。没有会话时请尝试重新打开设备列表。小程序可能使用缓存，操作一盏灯不能保证触发全屋发现。
-
-「接口清单」可另存为 inventory.json，适合盘点，缺少控制所需的私有字段。要部署 HA，请使用下一节的云端清单。
 
 ### 已有博联会话
 
@@ -46,7 +58,7 @@
 
 成功后核对房间，选一盏灯点「读取状态」。能读取属性只说明云端有响应。点「另存清单」可生成 HA 要用的 `devices.json`，另存时请使用私人目录和新文件名。不要把会话和清单发给 AI 或上传到 GitHub。
 
-两个入口均为实验功能。已通过模拟响应和本地离线回放测试，尚未验证真实楼盘。已有两份文件仍可用「本地清单」和「载入会话」。[排错和使用说明](docs/checker.md)
+三个入口均为实验功能。已通过模拟响应和本地离线回放测试。已有两份文件仍可用「本地清单」和「载入会话」。[排错和使用说明](docs/checker.md)
 
 ## 从一盏灯到一个房间
 
