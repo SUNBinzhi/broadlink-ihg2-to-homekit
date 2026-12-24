@@ -6,6 +6,7 @@
 开发商预装、只能用微信小程序「全屋智控」控制、网关型号 IC.IHG2 的博联全屋智能。
 
 ## 文档
+- [CHANGELOG](CHANGELOG.md) 0.6.0 升级与回退
 - [README](README.md): 总览、适用人群、五步走、HACS 安装
 - [01 硬件与识别](docs/01-hardware.md): 架构、自检清单、成本
 - [02 抓包](docs/02-capture.md): mitmproxy + 电脑版微信完整步骤

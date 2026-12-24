@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 
 from .const import DOMAIN
 from .entity import CloudThinkEntity
@@ -25,9 +29,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
         for key in SENSORS
     )
     async_add_entities(
-        CloudThinkSensor(coordinator, item, "temperature")
+        CloudThinkSensor(coordinator, item, key)
         for item in coordinator.devices
         if "DEHUMIDIFIER" in (item.get("applianceTypes") or [])
+        for key in ("temperature", "humidity")
     )
 
 
@@ -37,9 +42,12 @@ class CloudThinkSensor(CloudThinkEntity, SensorEntity):
     def __init__(self, coordinator, device, key):
         super().__init__(coordinator, device, key)
         self.key = key
-        self._attr_name, self._attr_device_class, self._attr_native_unit_of_measurement = SENSORS[key]
+        (
+            self._attr_name,
+            self._attr_device_class,
+            self._attr_native_unit_of_measurement,
+        ) = SENSORS[key]
 
     @property
     def native_value(self):
         return self.state_data.get(self.key)
-

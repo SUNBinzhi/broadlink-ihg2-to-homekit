@@ -16,3 +16,25 @@ mitmproxy-ca*.cer
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local installation, exports and backups
+._*
+.env
+.env.*
+.venv/
+.pytest_cache/
+.ruff_cache/
+.storage/
+config/
+backups/
+discovery.json*
+devices.json.*
+session.json.*
+*.db*
+*.tar
+*.tar.gz
+*.zip
+*.pem
+*.key
+*.pcapng
+!examples/*.json.example

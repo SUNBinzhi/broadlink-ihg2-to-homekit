@@ -1,9 +1,4 @@
-"""Living room lights.
-
-The exposed device is the mini-app's virtual group "会客组", which supports
-on/off, brightness (0-100 %) and color temperature (exposed by the cloud as a
-0-100 percentage, not kelvin).
-"""
+"""Lights advertise only capabilities reported by discovery."""
 
 from __future__ import annotations
 
@@ -38,7 +33,22 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class CloudThinkLight(CloudThinkEntity, LightEntity):
-    _attr_supported_color_modes = {ColorMode.COLOR_TEMP}
+    def __init__(self, coordinator, device):
+        super().__init__(coordinator, device)
+        actions = set(device.get("actions") or ())
+        mode = ColorMode.ONOFF
+        if "setBrightnessPercentage" in actions:
+            mode = (
+                ColorMode.COLOR_TEMP
+                if "setColorTemperature" in actions
+                else ColorMode.BRIGHTNESS
+            )
+        self._attr_supported_color_modes = {mode}
+        self._attr_color_mode = mode
+
+    def _can_dim(self):
+        return self._attr_color_mode != ColorMode.ONOFF
+
     _attr_min_color_temp_kelvin = MIN_KELVIN
     _attr_max_color_temp_kelvin = MAX_KELVIN
 
@@ -47,11 +57,9 @@ class CloudThinkLight(CloudThinkEntity, LightEntity):
         return self.state_data.get("turnOnState") == "ON"
 
     @property
-    def color_mode(self):
-        return ColorMode.COLOR_TEMP
-
-    @property
     def brightness(self):
+        if not self._can_dim():
+            return None
         value = self.state_data.get("brightness")
         # The virtual group reports 0 right after power-on, which is not a real
         # brightness level; treat it as unknown instead of "off at 0 %".
@@ -61,19 +69,27 @@ class CloudThinkLight(CloudThinkEntity, LightEntity):
 
     @property
     def color_temp_kelvin(self):
+        if self._attr_color_mode != ColorMode.COLOR_TEMP:
+            return None
         value = self.state_data.get("colorTemperatureInKelvin")
         if value is None:
             return None
         return _pct_to_kelvin(float(value))
 
     async def async_turn_on(self, **kwargs):
-        if not self.is_on:
+        brightness = kwargs.get("brightness") if self._can_dim() else None
+        kelvin = (
+            kwargs.get("color_temp_kelvin")
+            if self._attr_color_mode == ColorMode.COLOR_TEMP
+            else None
+        )
+        if not self.is_on or (brightness is None and kelvin is None):
             await self.coordinator.command(self.device, "TurnOnRequest")
             # The group ignores a brightness value sent in the same instant as
             # the power-on command; 1 s is enough for the lamps to come up.
-            await asyncio.sleep(1.0)
+            if brightness is not None or kelvin is not None:
+                await asyncio.sleep(1.0)
 
-        brightness = kwargs.get("brightness")
         if brightness is not None:
             pct = max(0, min(100, int(round(brightness * 100 / 255))))
             await self.coordinator.command(
@@ -82,7 +98,6 @@ class CloudThinkLight(CloudThinkEntity, LightEntity):
                 {"brightness": {"value": pct}},
             )
 
-        kelvin = kwargs.get("color_temp_kelvin")
         if kelvin is not None:
             await self.coordinator.command(
                 self.device,

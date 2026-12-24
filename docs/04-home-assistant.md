@@ -14,8 +14,9 @@
 
 ```
 custom_components/cloudthink_broadlink/
-├── __init__.py        # 配置入口、协调器、设备筛选
-├── api.py             # 调云端接口（同步 requests/urllib）
+├── __init__.py        # 配置入口、设备筛选
+├── coordinator.py     # 跨房间请求限流、状态回读与退避
+├── api.py             # 通过执行器调用 urllib
 ├── config_flow.py     # 选房间 → 选灯光 → 创建条目
 ├── const.py
 ├── entity.py          # 公共属性 / 状态读取
@@ -33,7 +34,7 @@ custom_components/cloudthink_broadlink/
 ### 核心设计
 
 1. **一个房间一个配置条目**，`entry.data = {"room": "主卧", "light": "主卧的灯"}`
-2. **统一协调器**：`DataUpdateCoordinator` 每 20 秒轮询一次，控制后立即回读
+2. **请求调度**。每个房间约 45 秒轮询一次，共享 3 个请求名额，常规轮询最多占 2 个。控制后的慢回读在后台完成，最多再查一次，不自动重发控制指令。
 3. **设备筛选**：按 `roomName` 取该房间的空调 / 窗帘 / 新风 / 传感器 + 一个灯组
 4. **灯的策略**：优先用虚拟灯组；没有灯组时，把该房间所有灯都接进来
 5. **附加灯**：如果虚拟灯组漏了某几盏（常见于后期加装的灯），可以在「配置 → 选项」里
@@ -85,7 +86,7 @@ def kelvin_to_pct(k):
     return round((k - MIN_KELVIN) / (MAX_KELVIN - MIN_KELVIN) * 100)
 ```
 
-灯实体只声明 `ColorMode.COLOR_TEMP`，亮度 `0-255` 与云端 `0-100` 互转。
+集成读取每盏灯的 `actions`。缺失或未声明 `setBrightnessPercentage` 时使用 `ONOFF`，支持亮度时使用 `BRIGHTNESS`，同时支持 `setColorTemperature` 时使用 `COLOR_TEMP`。亮度在 HA 的 0–255 与云端的 0–100 之间换算。
 
 ## 5. 空调：加上"一键开关"
 

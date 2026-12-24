@@ -13,13 +13,9 @@
 
 ## 2. 分享前自检
 
-```bash
-# 在仓库根目录执行，应该没有任何输出
-grep -rniE "loginsession|aeskey|cookie|mitmproxy-ca" . \
-  --exclude-dir=.git --exclude="*.example"
-```
+在本地运行 `git diff --cached --name-only` 和 `git diff --cached`，逐项核对文件名和提交内容。仅使用虚构设备、占位符和错误类别。不要把自检输出发到公开渠道。字段名称可用于说明协议，真实字段值必须移除。
 
-`.gitignore` 已经排除了 `session.json`、`devices.json`、`*.mitm`、`*.log`。
+忽略规则仅保护未被跟踪的文件。已提交过的敏感值需要及时撤销或更换，并检查历史记录和其他副本。
 
 ## 3. 抓完包必须做的清理
 
@@ -46,6 +42,6 @@ grep -rniE "loginsession|aeskey|cookie|mitmproxy-ca" . \
 
 ## 6. 账号风险
 
-- 频繁异常请求可能触发风控，建议控制轮询频率（20 秒以上）
+- 频繁异常请求可能触发风控，请保留合理的查询间隔并限制并发
 - 不要把会话共享给他人，包括"帮忙调试"的场景
 - 若发现设备行为异常，先在米家/全屋智控 App 里确认账号状态

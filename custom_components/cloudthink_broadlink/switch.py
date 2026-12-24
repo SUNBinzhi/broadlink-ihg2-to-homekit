@@ -1,4 +1,4 @@
-"""Living room fresh air unit."""
+"""Fresh air and power-only dehumidifier controls."""
 
 from __future__ import annotations
 
@@ -15,6 +15,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
         for item in coordinator.devices
         if "AIR_FRESHER" in (item.get("applianceTypes") or [])
     )
+    async_add_entities(
+        CloudThinkSwitch(coordinator, item, "电源")
+        for item in coordinator.devices
+        if "DEHUMIDIFIER" in (item.get("applianceTypes") or [])
+    )
 
 
 class CloudThinkSwitch(CloudThinkEntity, SwitchEntity):
@@ -27,4 +32,3 @@ class CloudThinkSwitch(CloudThinkEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs):
         await self.coordinator.command(self.device, "TurnOffRequest")
-

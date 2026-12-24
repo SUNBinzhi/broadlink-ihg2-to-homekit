@@ -2,20 +2,35 @@
   "config": {
     "step": {
       "user": {
-        "title": "全屋智控 · 选择房间",
-        "description": "选择要接入 Home Assistant 的房间。每个房间创建一个集成条目。"
+        "title": "Select a room",
+        "description": "Create one entry per room.",
+        "data": {
+          "room": "Room"
+        }
       },
       "light": {
-        "title": "全屋智控 · 选择灯光",
-        "description": "选择 {room} 用作总开关的灯光设备；默认自动挑选虚拟灯组。"
+        "title": "Select a light",
+        "description": "Select a light or group for {room}. 自动 selects a group automatically.",
+        "data": {
+          "light": "Primary light or group"
+        }
       }
     },
-    "error": {
-      "missing_files": "找不到 session.json 或 devices.json"
-    },
     "abort": {
-      "already_configured": "该房间已经接入",
-      "missing_files": "找不到 devices.json"
+      "already_configured": "Room already configured",
+      "missing_files": "Check devices.json"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lights in {room}",
+        "description": "Saving reloads this room. Extra lights remain independent.",
+        "data": {
+          "light": "Primary light or group",
+          "extra_lights": "Additional lights"
+        }
+      }
     }
   }
 }

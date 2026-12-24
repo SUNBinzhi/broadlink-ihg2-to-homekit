@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from homeassistant.components.humidifier import HumidifierDeviceClass, HumidifierEntity
+from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN
 from .entity import CloudThinkEntity
@@ -38,6 +39,13 @@ class CloudThinkDehumidifier(CloudThinkEntity, HumidifierEntity):
     def target_humidity(self):
         value = self.state_data.get("targetHumidity")
         return float(value) if value is not None else None
+
+    async def async_set_humidity(self, humidity):
+        # Legacy entity kept for existing HA automations. HomeKit should use
+        # the power switch and humidity sensor instead of this entity.
+        raise ServiceValidationError(
+            "此设备不支持设置目标湿度，请使用电源开关和湿度传感器。"
+        )
 
     async def async_turn_on(self, **kwargs):
         await self.coordinator.command(self.device, "TurnOnRequest")

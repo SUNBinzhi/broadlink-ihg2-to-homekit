@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import config_validation as cv
 
-from .const import DATA_DIR, DOMAIN
+from .const import DATA_DIR, DEFAULT_ROOM, DOMAIN
 
 AUTO = "自动"
 
@@ -44,7 +44,9 @@ class CloudThinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema({vol.Required("room", default=rooms[0]): vol.In(rooms)}),
+            data_schema=vol.Schema(
+                {vol.Required("room", default=rooms[0]): vol.In(rooms)}
+            ),
         )
 
     async def async_step_light(self, user_input: dict | None = None):
@@ -70,7 +72,9 @@ class CloudThinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="light",
-            data_schema=vol.Schema({vol.Optional("light", default=AUTO): vol.In([AUTO] + names)}),
+            data_schema=vol.Schema(
+                {vol.Optional("light", default=AUTO): vol.In([AUTO] + names)}
+            ),
             description_placeholders={"room": room},
         )
 
@@ -85,7 +89,7 @@ class CloudThinkOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict | None = None):
         entry = self.config_entry
         devices = await _load_devices(self.hass)
-        room = entry.data.get("room", "")
+        room = entry.data.get("room", DEFAULT_ROOM)
         names = sorted(
             {
                 d.get("friendlyName")
@@ -96,7 +100,9 @@ class CloudThinkOptionsFlow(config_entries.OptionsFlow):
             }
         )
         current_light = entry.options.get("light", entry.data.get("light", AUTO))
-        current_extras = entry.options.get("extra_lights", entry.data.get("extra_lights") or [])
+        current_extras = entry.options.get(
+            "extra_lights", entry.data.get("extra_lights") or []
+        )
 
         if user_input is not None:
             return self.async_create_entry(
@@ -111,10 +117,12 @@ class CloudThinkOptionsFlow(config_entries.OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Optional("light", default=current_light): vol.In([AUTO] + names),
-                    vol.Optional("extra_lights", default=current_extras): cv.multi_select(
-                        {name: name for name in names}
+                    vol.Optional("light", default=current_light): vol.In(
+                        [AUTO] + names
                     ),
+                    vol.Optional(
+                        "extra_lights", default=current_extras
+                    ): cv.multi_select({name: name for name in names}),
                 }
             ),
             description_placeholders={"room": room},

@@ -2,7 +2,9 @@
   {
     "friendlyName": "示例灯",
     "roomName": "客厅",
-    "applianceTypes": ["LIGHT"],
+    "applianceTypes": [
+      "LIGHT"
+    ],
     "applianceId": "00000000000000000000AAAAAAAAAAAA",
     "modelName": "example",
     "isReachable": true,
@@ -13,12 +15,20 @@
       "applianceTypes": "[\"LIGHT\"]",
       "aeskeyToken": "<REDACTED>",
       "version": "v2"
-    }
+    },
+    "actions": [
+      "turnOn",
+      "turnOff",
+      "setBrightnessPercentage",
+      "setColorTemperature"
+    ]
   },
   {
     "friendlyName": "示例空调",
     "roomName": "主卧",
-    "applianceTypes": ["AIR_CONDITION"],
+    "applianceTypes": [
+      "AIR_CONDITION"
+    ],
     "applianceId": "00000000000000000000BBBBBBBBBBBB",
     "modelName": "example",
     "isReachable": true,
