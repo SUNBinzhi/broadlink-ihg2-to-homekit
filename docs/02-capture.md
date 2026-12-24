@@ -1,58 +1,38 @@
-# 02 · 抓包：在电脑上复刻小程序的请求
+# 02 · 准备自己的两份 JSON 文件
 
-> 目标：拿到「小程序 → 博联云」的请求头和一次完整的控制请求。
+已有本人授权导出的文件，可以直接跳到第 6、7 节核对结构。示例只展示字段，不能登录或控制设备。真实文件应留在仓库和同步盘之外。
 
-## 为什么在电脑上抓，而不是手机
+| 文件 | 内容 | 常见错误 |
+| --- | --- | --- |
+| [devices.json](../examples/devices.json.example) | 设备数组，保留 actions 和原始 details | 把整个响应对象保存为清单 |
+| [session.json](../examples/session.json.example) | 同一个家庭的接口地址、请求头和 cookie | 混用了不同家庭的会话或保留了占位符 |
 
-- 电脑版微信同样能打开小程序，而且**系统代理一行命令就能设**
-- 手机需要改 Wi-Fi 代理 + 装描述文件 + 信任证书，步骤多且容易出错
-- 电脑上抓到的流量可以直接用脚本分析
+优先向服务方询问个人数据导出方式。以下旧版诊断说明仅适用于本人有权调试的环境。代理可能影响其他程序并记录无关隐私。不要在共享电脑上操作，不要绕过客户端的证书保护。若客户端拒绝连接，停止并恢复环境。
 
-## 1. 安装 mitmproxy
+## 1. 本机诊断环境
 
-```bash
-# macOS
-brew install mitmproxy
-# 或
-pipx install mitmproxy
-```
+如确有需要，使用 [mitmproxy 安装说明](https://docs.mitmproxy.org/stable/overview/installation/) 中对应系统的发行版。在单独的私人工作目录运行，仅监听本机回环地址。
 
-启动（监听 8080，允许非本机连接）：
-
-```bash
-mitmdump --listen-host 0.0.0.0 --listen-port 8080 \
-  --set block_global=false -w ~/flows.mitm
+```text
+mitmdump --listen-host 127.0.0.1 --listen-port 8080 -w flows.mitm
 ```
 
 ## 2. 设置系统代理
 
-**macOS**：系统设置 → 网络 → 当前网络 → 详细信息 → 代理 → 网页代理 / 安全网页代理
-都填 `127.0.0.1`、端口 `8080`。
+先记下原设置，退出不相关的应用。只在本人管理的测试环境中临时使用本机代理。
 
-或命令行：
+- macOS 的网络设置中，查看当前连接的代理选项。
+- Windows 的「设置 → 网络和 Internet → 代理」中，查看手动代理选项。
 
-```bash
-networksetup -setwebproxy "Wi-Fi" 127.0.0.1 8080
-networksetup -setsecurewebproxy "Wi-Fi" 127.0.0.1 8080
-```
+本机地址为 `127.0.0.1`，端口为 `8080`。不要开放给局域网。
 
-## 3. 信任 mitmproxy 证书
+## 3. 证书和授权
 
-浏览器访问 `http://mitm.it`，下载 Apple 证书并安装；然后在
-「钥匙串访问 → 系统/登录 → mitmproxy → 信任 → 始终信任」。
+信任代理证书会改变系统的信任范围。不了解影响时请停止，向服务方申请导出。仅在自有隔离测试环境参考[工具的证书说明](https://docs.mitmproxy.org/stable/concepts/certificates/)，用完恢复。
 
-> 只抓自己的设备与账号，抓完务必删除（见 07 篇）。
+## 4. 在小程序查看设备
 
-## 4. 操作小程序
-
-打开电脑版微信 → 「全屋智控」→ 依次做：
-
-1. 开一盏灯、关一盏灯
-2. 空调：调温度、切模式、调风速
-3. 窗帘：开、停、关
-4. 触发一个场景（可选）
-
-每步之间停 1–2 秒，方便区分请求。
+先打开设备列表并查看一台设备状态。无需批量开关灯具、启动电机或触发场景。若没有对应数据，不要猜测参数。
 
 ## 5. 找到关键请求
 
@@ -111,14 +91,8 @@ POST https://app-service-chn-xxxxxxxx.ibroadlink.com/appfront/v1/houseproxy/v1/d
 
 **不要手改这份文件**：`applianceId` 和 `additionalApplianceDetails` 必须成对出现。
 
-## 8. 收尾（很重要）
+## 8. 清理与验证
 
-```bash
-# 关闭系统代理
-networksetup -setwebproxystate "Wi-Fi" off
-networksetup -setsecurewebproxystate "Wi-Fi" off
-# 删除抓包文件
-rm ~/flows.mitm
-```
+停止代理，恢复之前的代理设置。移除本次临时信任的证书并清理临时文件，见[隐私说明](07-privacy.md)。两份 JSON 保存为无 BOM 的 UTF-8。Windows 请检查文件扩展名，避免保存成 .json.txt。
 
-再手动删除钥匙串里的 mitmproxy 证书。详见 [07-privacy.md](07-privacy.md)。
+从[检查工具](checker.md)先加载清单，再加载会话。不要把原始文件交给 AI。

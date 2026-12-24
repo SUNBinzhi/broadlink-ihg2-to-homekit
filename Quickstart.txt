@@ -1,0 +1,13 @@
+IHG2 连接检查工具 1.0
+
+先完整解压。安装带 Tk 的 Python 3.10 或更新版本。
+Mac 双击 Start-Mac.command 或运行 python3 tools/check.py
+Windows 双击 Start-Windows.cmd 或运行 py tools/check.py
+
+默认用虚构清单，完全离线。真实文件请保存在工具目录之外。
+按顺序选择 devices.json 和 session.json，选中一台设备后点「读取状态」。
+确认后向博联云查询一次。真实文件、屏幕截图和密钥不要分享。
+只有复制匿名报告时才会写入剪贴板。请先检查报告再交给 AI。
+
+指南 https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit
+本包只含检查工具，Home Assistant 集成请另从仓库安装。

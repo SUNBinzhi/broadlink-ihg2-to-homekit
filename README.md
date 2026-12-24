@@ -1,74 +1,69 @@
-# 博联 IHG2 接入 Home Assistant 与 Apple 家庭
+# 博联 IHG2 接入 Apple 家庭
 
-**CloudThink BroadLink** 为使用微信「全屋智控」的博联 `IC.IHG2` 工程网关提供 Home Assistant 自定义集成。把灯、窗帘、空调等设备加入 HA 后，可通过 HomeKit Bridge 交给 Apple 家庭、Siri 和自动化控制。无需拆机或刷写网关。
+精装房交付时，灯、空调和窗帘都在微信「全屋智控」里。想用 Siri 关灯，可以把原来的博联网关留在原位，让 Home Assistant 通过博联云读写设备，再用 HomeKit Bridge 把选中的设备交给 Apple 家庭。
 
-[安装指南](docs/04-home-assistant.md) · [升级到 0.6](CHANGELOG.md) · [接入 Apple 家庭](docs/05-homekit.md) · [常见问题](docs/06-pitfalls.md) · [English](#english)
+这里有两样东西。**电脑上的检查工具**用来判断自家的设备能否读到状态。**Home Assistant 集成**负责日常控制。检查完可以关掉电脑，运行 Home Assistant 的那台机器需要保持在线。
 
-> [!IMPORTANT]
-> **先确认适用范围。** 本项目依赖博联云端、有效的账号会话以及设备清单。适用于有权管理的 IHG2 系统，其他博联网关请先核对[硬件和控制入口](docs/01-hardware.md)。断网或会话失效时，这条控制链路会中断。
+[下载 Mac / Windows 检查工具（含源码）](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.0.zip) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
 
-```mermaid
-flowchart LR
-    A["Apple 家庭 / Siri"] <--> B["HomeKit Bridge"]
-    B <--> C["Home Assistant<br/>CloudThink BroadLink"]
-    C <-->|HTTPS| D["博联云 houseproxy"]
-    D <--> E["IHG2 网关"]
-    E <--> F["家居设备"]
-```
+## 我家能用吗？
 
-## 可以控制哪些设备？
+先看弱电箱里的网关标签。这里适配的是 **IC.IHG2**，小程序使用博联中国区的 `houseproxy/v1/dueros` 接口。即使面板长得一样，不同楼盘也可能使用不同平台。只有品牌相同，先看[硬件识别](docs/01-hardware.md)。普通博联红外遥控器用户可直接看 [Home Assistant 的 Broadlink 集成](https://www.home-assistant.io/integrations/broadlink/)。
 
-| 设备 | HA 功能 | 使用建议 |
+这套方案依赖云端和有效会话。没有互联网或会话过期时，Apple 家庭也无法通过这条路径控制设备。工具不会扫描局域网，也不能代替小程序登录。
+
+## 在电脑上先试一盏灯
+
+解压下载的 ZIP。需要带 Tk 的 [Python 3.10 或更新版](https://www.python.org/downloads/)，无需安装其他 Python 包。第一次打开会显示两台虚构设备，不会联网。
+
+| 系统 | 双击启动 | 也可以在解压目录运行 |
 | --- | --- | --- |
-| 灯与虚拟灯组 | 开关、调光、色温，按设备能力显示 | 先选总灯组，再补选独立灯 |
-| 空调 | 电源、模式、目标温度、风速 | Apple 家庭显示的选项取决于配件类型 |
-| 窗帘、窗纱 | 开合、目标位置 | 电机运行期间会读到中间位置 |
-| 新风 | 开关 | 按房间接入 |
-| 除湿机 | 电源、温湿度读数 | 桥接电源开关和湿度传感器，目标湿度不可写 |
-| 环境传感器 | 温湿度、照度、PM2.5、CO₂ | 可用读数取决于型号和云端返回值 |
+| macOS | `Start-Mac.command` | `python3 tools/check.py` |
+| Windows | `Start-Windows.cmd` | `py tools/check.py` |
 
-## 第一次安装
+1. 按[文件准备说明](docs/02-capture.md)取得自己账号的设备清单和会话。放在仓库外的私人目录。**不要发给 AI，也不要上传到 GitHub。**
+2. 选择 `devices.json`，对照小程序核对房间和设备。清单里的总灯组、单灯和场景可能并存，条目数不能当作灯泡数。
+3. 选择 `session.json`，选中一盏能在小程序里单独控制的灯，点「读取状态」。确认后工具向博联云发送一次状态查询。不会开灯、拉窗帘或改变空调温度。
+4. 看到「状态查询成功」再装集成。它表示云端返回了属性。设备是否真的动作，仍要在现场验证。[错误解释和离线命令](docs/checker.md)
 
-1. **准备两份本地文件。** 按[会话和清单指南](docs/02-capture.md)获取自己账号的 `session.json` 和 `devices.json`。保留设备的 `actions`。仓库中的 [examples](examples/) 仅演示格式。
-2. **安装集成。** 在 HACS 的「自定义存储库」添加下方地址，类别选 **Integration**，下载 **CloudThink BroadLink**。手动安装可直接复制 [cloudthink_broadlink](custom_components/cloudthink_broadlink/) 文件夹。
-3. **核对路径并重启 HA。** Docker 用户以容器内的 `/config` 为准。重启会中断运行中的自动化。
-4. **从一个房间开始。** 在「设置 → 设备与服务 → 添加集成」搜索 **CloudThink BroadLink**，选择房间和灯组。先检查状态，再确认一盏灯的实际响应。
-5. **按需桥接。** 在 [HomeKit Bridge](docs/05-homekit.md) 中选“包含”，逐个勾选实体。已有桥接可编辑原有筛选。
+## 从一盏灯到一个房间
 
-```text
-https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit
-```
+在 HACS 的自定义存储库里添加 `https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit`，类别选 **Integration**，安装 **CloudThink BroadLink**。手动安装请从完整仓库复制集成文件夹。两种安装方式都要单独放入自己的数据文件。
 
 ```text
 /config/
-├── custom_components/cloudthink_broadlink/    ← 集成代码
-│   ├── manifest.json
-│   └── …
-└── cloudthink_broadlink/                      ← 仅保存在本地的数据
-    ├── session.json
-    └── devices.json
+├── custom_components/cloudthink_broadlink/manifest.json
+└── cloudthink_broadlink/
+    ├── devices.json
+    └── session.json
 ```
 
-> [!WARNING]
-> 会话、设备清单、抓包文件、备份和完整日志可能包含凭据与家庭信息。请勿将它们放进 Issue、截图、聊天或代码提交。参阅[隐私与清理](docs/07-privacy.md)。
+备份后重启 HA，运行中的自动化会中断。进入「设置 → 设备与服务 → 添加集成」，搜索 **CloudThink BroadLink**，先配置一个房间。Docker 的 `/config` 指容器内路径。详见[安装和房间选项](docs/04-home-assistant.md)。
 
-## 已经在用 0.5？
+比如书房有总灯、六个筒灯和一条书架灯带。先在小程序里观察总灯覆盖哪些灯。若书架灯带独立，在集成选项里补选它。想单独调六个筒灯，可以把它们加到 HA，再用灯光组助手合成「书房筒灯」。Apple 家庭只放常用的总灯、筒灯组和灯带。这样说“关掉书房筒灯”时，书架仍能亮着。
 
-先备份，再仅替换集成代码。保留原来的房间条目和两份数据文件。新版会按灯具能力调整控件，增加适用于 HomeKit 的除湿机电源和湿度实体，并限制多个房间同时访问云端的请求数。详见[升级、验证与回退](CHANGELOG.md)。
-
-| 遇到的情况 | 先检查 |
+| 设备 | 可以先验证的功能 |
 | --- | --- |
-| 灯只有开关 | 清单中的 `actions` 是否包含调光、色温能力 |
-| 墙壁面板操作后 HA 稍晚更新 | 常规轮询间隔为 45 秒，连续失败会退避 |
-| 多个房间同时不可用 | 先查网络和小程序，再查会话与权限 |
-| 除湿机仍显示湿度调节 | 检查桥接是否仍选中了旧的 `humidifier` 实体 |
+| 灯和灯组 | 开关。亮度和色温取决于设备声明的能力 |
+| 窗帘、窗纱 | 开合和位置。等电机停稳后核对 |
+| 空调、新风 | 空调模式、温度、风速和新风开关 |
+| 除湿机 | 电源、湿度和温度。目标湿度不可写 |
+| 环境传感器 | 温湿度、照度、PM2.5、CO₂，以实际返回为准 |
 
-## 开发与反馈
+## 在 Apple 家庭里使用
 
-- [接口与字段](docs/03-protocol.md) · [集成实现](docs/04-home-assistant.md) · [离线测试](tests/test_integration.py)
-- 在 Python 3.14 虚拟环境中安装 `homeassistant==2026.12.3` 和 `pytest`，在仓库根目录执行 `python -m pytest -q`。测试使用模拟设备，不需要家庭凭据。
-- 反馈问题请提供版本、设备类别、预期结果和脱敏后的错误类型。项目采用 [MIT 许可](LICENSE)，由社区维护，与厂商无隶属关系。
+在 HA 添加 **HomeKit Bridge**，选择「包含」并指定实体。已有桥就编辑原桥。只想给除湿机保留电源和湿度时，去掉整个 Humidifier 类别，保留需要的 Switch 和 Sensor 实体。只清空某个类别下的勾选，可能会把整个类别都带进来。
+
+首次用 iPhone 的「家庭」扫描配对码。新增配件可能集中出现在桥所在的房间，用 iPhone 或 Mac 打开「配件设置 → 房间」调整。若 HA 正常而整桥未响应，先检查活跃家居中枢能否发现 HA，尤其留意双路由和访客网络。先保留配对。[桥接与排错](docs/05-homekit.md)
+
+## 请 AI 帮忙
+
+把下面这段交给能阅读仓库的助手。遇到问题，可以附上工具「复制匿名报告」的结果，发送前先自行检查。
+
+> 请先读这个仓库的 AGENTS.md。我使用的电脑是 ___，网关型号是 ___，小程序是 ___，Home Assistant 安装方式是 ___。先帮我判断适配范围，跑离线示例，再根据匿名报告解释下一步。先接一个房间，保留已有配对和自动化。不要读取或索要真实会话、设备清单和抓包文件。每一步告诉我如何判断成功。
+
+[协议字段](docs/03-protocol.md) · [常见问题](docs/06-pitfalls.md) · [隐私与清理](docs/07-privacy.md) · [MIT License](LICENSE)
 
 ## English
 
-A community Home Assistant integration for **BroadLink IC.IHG2** installations controlled through the WeChat mini program 全屋智控. It uses a private cloud API and requires a valid session. Install through HACS as a custom integration or copy the component manually. Keep both JSON files private, add one room at a time, then expose selected entities through HomeKit Bridge. See the [upgrade notes](CHANGELOG.md) before replacing an existing installation.
+For BroadLink IC.IHG2 installations using the Chinese WeChat mini program 全屋智控. Run `python3 tools/check.py --demo` on macOS or `py tools/check.py --demo` on Windows for a local sample. The desktop checker reads one device's cloud state on confirmation. The Home Assistant integration and HomeKit Bridge provide ongoing control. Keep your session and inventory private.
