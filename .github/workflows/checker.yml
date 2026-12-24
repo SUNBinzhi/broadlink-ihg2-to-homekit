@@ -2,8 +2,8 @@ name: Desktop checker
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['tools/check.py', 'examples/devices.json.example', 'tests/test_checker.py', '.github/workflows/checker.yml']
+    branches: [main, desktop-1-3]
+    paths: ['tools/**', 'examples/devices.json.example', 'tests/test_checker.py', '.github/workflows/checker.yml']
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
-      PACKAGE: IHG2-Checker-1.1-${{ matrix.target }}
+      PACKAGE: IHG2-Checker-1.3-${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,13 +35,18 @@ jobs:
       - name: Build and launch Mac app
         if: runner.os == 'macOS'
         run: |
-          python -m PyInstaller --clean --windowed --onedir --name IHG2 --osx-bundle-identifier org.cloudthink.ihg2checker --add-data "examples/devices.json.example:examples" tools/check.py
+          swiftc -parse-as-library -O tools/Window.swift -o ihg-window
+          ./ihg-window --self-test
+          python -m PyInstaller --clean --windowed --onedir --add-binary "ihg-window:." --name IHG2 --osx-bundle-identifier org.cloudthink.ihg2checker --add-data "examples/devices.json.example:examples" tools/check.py
           dist/IHG2.app/Contents/MacOS/IHG2 --self-test
           ditto -c -k --keepParent dist/IHG2.app "$PACKAGE.zip"
       - name: Build and launch Windows app
         if: runner.os == 'Windows'
         run: |
-          python -m PyInstaller --clean --windowed --onefile --name IHG2 --add-data "examples/devices.json.example:examples" tools/check.py
+          ./tools/build-window.ps1
+          ./ihg-window.exe --self-test
+          if ($LASTEXITCODE) { throw "OCR self-test failed: $LASTEXITCODE" }
+          python -m PyInstaller --clean --windowed --onefile --add-binary "ihg-window.exe:." --name IHG2 --add-data "examples/devices.json.example:examples" tools/check.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $p = Start-Process dist/IHG2.exe -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "App startup test failed" }
