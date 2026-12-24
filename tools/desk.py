@@ -2,7 +2,8 @@
 import sys
 from pathlib import Path
 import time
-import scan
+import listener
+import queue
 import tkinter as tk
 from tkinter import filedialog, font, messagebox
 from concurrent.futures import ThreadPoolExecutor
@@ -116,6 +117,7 @@ class Desk:
         self.root.bind("<Return>", self.activate)
         self.root.bind("<space>", self.activate)
         self.root.bind("<Escape>", lambda _: self.stop_scan())
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.choose("demo")
 
     def resize(self, event):
@@ -241,7 +243,7 @@ class Desk:
         self.select(self.visible[pos])
 
     def copy(self):
-        data = dict(source="window" if self.preview else "cloud" if self.cloud else "demo" if self.demo else "local", **self.api.counts(self.rows),
+        data = dict(source="discovery" if self.preview else "cloud" if self.cloud else "demo" if self.demo else "local", **self.api.counts(self.rows),
                     result=self.results.get(self.selected, self.notice or "未测试"))
         self.root.clipboard_clear()
         self.root.clipboard_append(self.api.json.dumps(data, ensure_ascii=False))
@@ -277,57 +279,93 @@ class Desk:
                 messagebox.showwarning("查询未通过", self.results[i])
         finish()
 
+    def quit(self):
+        self.stop_scan()
+        self.root.destroy()
+
     def stop_scan(self):
         if self.scanning:
-            self.until = 0
-            self.paint()
-
-    def scan_window(self):
-        if self.busy or not messagebox.askokcancel("识别全屋智控窗口",
-                "请打开电脑版微信「全屋智控」独立窗口，进入全部设备。\n\n"
-                "接下来 45 秒只对该窗口进行本地文字识别。可滚动列表，无需操作设备。"
-                "图像不保存、不上传。按 Esc 停止。\n\n"
-                "同名条目会合并。只显示候选名称，无法获取设备 ID 或控制权限。"
-                "识别成功将替换当前视图。"):
-            return
-        self.until = time.monotonic() + 45
-        self.scanning = self.busy = True
-        found = {}
-        self.paint()
-
-        def end(error=None):
             self.scanning = self.busy = False
+            self.receiver.close()
             self.paint()
-            if error or not found:
-                messagebox.showinfo("窗口识别已结束", error or "未识别出设备名称，请打开设备列表再试。")
 
-        def poll(task=None):
-            if time.monotonic() >= self.until:
-                end()
-                return
-            if task is None:
-                task = self.pool.submit(scan.helper)
-            if not task.done():
-                self.root.after(180, poll, task)
-                return
+    def listen(self):
+        if self.busy:
+            return
+        if not messagebox.askokcancel("开始监听 · 90 秒",
+                "需要本人已授权的本机诊断环境加载 ihg_events.py。\n"
+                "只接收博联设备事件。不会修改代理或证书，也不读取微信登录信息。\n\n"
+                "启动后在电脑版微信重新打开「全屋智控」设备列表。"
+                "收到发现清单后自动停止，按 Esc 可提前结束。"):
+            return
+        raw = self.credentials
+        location = Path.home() / "IHG2" / "session.json"
+        if not raw and location.is_file() and messagebox.askyesno("可选 · 已有会话",
+                "是否读取个人目录 IHG2/session.json？收到单设备事件后可查询这份授权对应的家庭。"):
             try:
-                batch = task.result()
-            except ValueError as exc:
-                end(str(exc))
+                raw = self.api.load(location)
+                self.api.session(raw)
+            except self.api.Issue as exc:
+                messagebox.showwarning("仅监听设备事件", str(exc))
+                raw = None
+        host = self.api.session(raw)[0] if raw else None
+        auto = raw and messagebox.askyesno("可选 · 只读全屋查询",
+                "收到同一服务地址的单设备事件时，是否用已有会话向 " + host +
+                " 发起一次全屋查询？\n查询的是已授权家庭，可能与小程序当前家庭不同。")
+        try:
+            rx = self.receiver = listener.Listener()
+        except FileExistsError:
+            messagebox.showwarning("已有监听任务", "请先停止其他窗口的任务，或等 90 秒后重试。")
+            return
+        except OSError:
+            messagebox.showwarning("启动失败", "无法建立本机监听，请检查本机缓存目录和端口权限。")
+            return
+        self.busy = self.scanning = True
+        self.listen_status = "等待诊断插件连接"
+        self.until = rx.until
+        last_seen = 0
+        activity = None
+
+        def poll():
+            nonlocal last_seen, activity
+            if not self.scanning or self.receiver is not rx:
                 return
-            except Exception:
-                end("识别组件运行失败。")
+            now = time.monotonic()
+            if now >= rx.until:
+                self.stop_scan()
+                messagebox.showinfo("监听结束 · 已保留原清单", self.listen_status +
+                    "。未收到有效的全屋清单。请核对插件连接，再重新进入设备列表。")
                 return
-            for row in batch:
-                found[row["friendlyName"]] = row
-            if found:
-                self.rows = list(found.values())
-                self.credentials, self.results = {}, {}
-                self.demo = self.cloud = False
-                self.preview = True
-                self.filter(None)
+            while True:
+                try:
+                    kind, source, rows = rx.messages.get_nowait()
+                except queue.Empty:
+                    break
+                last_seen = now
+                if kind == "inventory":
+                    self.stop_scan()
+                    self.demo = self.cloud = False
+                    self.preview = True
+                    self.rows, self.credentials, self.results = rows, {}, {}
+                    self.filter(None)
+                    return
+                if kind == "invalid":
+                    self.listen_status = "清单为空或格式不符，请刷新"
+                elif kind == "activity":
+                    self.listen_status = "收到接口事件，请刷新设备列表"
+                    if auto and host == source and activity is None:
+                        activity = now
+                        self.listen_status = "已收到事件，即将查询授权家庭"
+                elif self.listen_status.startswith("等待") or self.listen_status.startswith("插件已断开"):
+                    self.listen_status = "已连接，请打开小程序设备列表"
+            if activity is not None and now-activity >= 2:
+                self.stop_scan()
+                self.fetch_inventory(raw)
+                return
+            if last_seen and now-last_seen > 7:
+                self.listen_status = "插件已断开，等待重新连接"
             self.paint()
-            self.root.after(1400, poll)
+            self.root.after(300, poll)
         poll()
 
     def cloud_list(self):
@@ -342,7 +380,7 @@ class Desk:
             else:
                 if not messagebox.askokcancel("需要已有的博联授权",
                         "本机个人目录 IHG2 下未找到 session.json。\n"
-                        "有授权文件可继续选择，无需设备清单。若只有微信，请取消并使用窗口识别。"):
+                        "有授权文件可继续选择，无需设备清单。也可取消并使用已配置的诊断插件。"):
                     return
                 location = filedialog.askopenfilename(title="选择自己的 session.json", filetypes=[("JSON", "*.json")])
                 if not location:
@@ -357,6 +395,9 @@ class Desk:
         if not messagebox.askokcancel("只读发现", "向 " + host + " 发送已有会话，查询该家庭的设备？"
                 "\n成功后替换当前视图，不发送控制指令。"):
             return
+        self.fetch_inventory(raw)
+
+    def fetch_inventory(self, raw):
         self.busy = True
         self.paint()
         task = self.pool.submit(self.api.discover, raw)
@@ -380,11 +421,13 @@ class Desk:
         finish()
 
     def export_list(self):
-        if not self.cloud or self.busy:
+        if not (self.cloud or self.preview) or self.busy:
             return
-        if not messagebox.askokcancel("另存设备清单", "包含私有设备标识与密钥。请只存到自己的私密目录，不要分享。"):
+        warning = ("只含名称、房间、类型和设备 ID，不能直接用于 HA。请妥善保管。" if self.preview
+                   else "包含私有设备标识与密钥。请只存到自己的私密目录，不要分享。")
+        if not messagebox.askokcancel("另存设备清单", warning):
             return
-        target = filedialog.asksaveasfilename(initialfile="devices.json", defaultextension=".json")
+        target = filedialog.asksaveasfilename(initialfile="inventory.json" if self.preview else "devices.json", defaultextension=".json")
         if target:
             try:
                 import os
@@ -400,9 +443,9 @@ class Desk:
         self.label(c, 26, 33, "IHG2", 22, PAPER, True)
         self.label(c, 91, 34, "博联全屋智控", 13, "#DAE2FF")
         self.label(c, 26, 281, "发现设备", 24, PAPER, True)
-        self.label(c, 26, 316, "预览小程序，或用已有授权查询。", 13, "#BCC9ED")
+        self.label(c, 26, 316, "监听本机事件，或用已有授权查询。", 13, "#BCC9ED")
         for j, (title, hint, action) in enumerate([
-            ("识别微信窗口", "本地识别可见名称", self.scan_window),
+            ("开始监听", "接收诊断插件的发现事件", self.listen),
             ("云端发现", "用已有会话获取设备 ID", self.cloud_list)]):
             y = 342 + j*69
             self.box(c, 22, y, 256, 59, "#263761", 12)
@@ -461,9 +504,9 @@ class Desk:
         self.sidebar(h)
         self.label(c, 32, 46, "设备清单", 25, INK, True)
         self.box(c, 148, 34, 72, 24, "#EDF0FF")
-        self.label(c, 184, 46, "窗口预览" if self.preview else "云端清单" if self.cloud else "示例模式" if self.demo else "本地清单", 12, BLUE, True, "center")
-        self.label(c, 33, 81, f"识别中 · 剩余 {max(0, int(self.until-time.monotonic()))} 秒，请滚动设备列表" if self.scanning else
-                   f"{len(self.rows)} 个候选名称 · 房间为推测，缺少设备 ID" if self.preview else
+        self.label(c, 184, 46, "接口清单" if self.preview else "云端清单" if self.cloud else "示例模式" if self.demo else "本地清单", 12, BLUE, True, "center")
+        self.label(c, 33, 81, f"{max(0, int(self.until-time.monotonic()))} 秒 · {self.listen_status}" if self.scanning else
+                   f"{len(self.rows)} 条记录 · {len(self.rooms())} 个房间 · 不含控制密钥" if self.preview else
                    f"{len(self.rows)} 条记录，分布在 {len(self.rooms())} 个房间", 14, MUTED)
         self.box(c, w-164, 32, 132, 37, "#F3F5FA", 10)
         self.label(c, w-149, 50, self.room or "全部房间", 14, INK, limit=86)
@@ -494,7 +537,7 @@ class Desk:
             txt, color = ("未测试", MUTED) if not result else (
                 ("可读取", "#08795F") if result.startswith("状态查询成功") else ("未通过", "#BB4A3C"))
             if self.preview:
-                txt, color = "待核对", MUTED
+                txt, color = "已发现", MUTED
             if active and self.busy and not self.scanning:
                 txt, color = "查询中", BLUE
             self.label(c, w-150, y, txt, 13, color)
@@ -517,13 +560,13 @@ class Desk:
         if not self.demo:
             self.label(c, 153, h-43, "返回示例", 13, MUTED)
             self.hit(c, 146, h-63, 70, 40, lambda: self.choose("demo"))
-        if self.cloud:
+        if self.cloud or self.preview:
             self.label(c, 239, h-43, "另存清单", 13, BLUE)
             self.hit(c, 230, h-63, 82, 40, self.export_list)
         if self.scanning:
-            action, title = self.stop_scan, "停止识别"
+            action, title = self.stop_scan, "停止监听"
         elif self.demo:
-            action, title = self.scan_window, "识别微信窗口"
+            action, title = self.listen, "开始监听"
         elif self.preview:
             action, title = self.cloud_list, "云端发现"
         elif not self.credentials:
@@ -547,8 +590,18 @@ class Desk:
             valid &= self.selected == 1
             self.filter(self.rows[0]["roomName"])
             valid &= len(self.visible) == 2
-            if getattr(sys, "frozen", False):
-                valid &= scan.helper(test=True)
+            import tempfile
+            with tempfile.TemporaryDirectory() as folder:
+                rx = listener.Listener(Path(folder) / "active.json")
+                try:
+                    listener.events.send(rx.config, dict(kind="ready"))
+                    valid &= rx.messages.get(timeout=3)[0] == "ready"
+                finally:
+                    rx.close()
             self.root.destroy()
             raise SystemExit(0 if valid else 1)
-        self.root.mainloop()
+        try:
+            self.root.mainloop()
+        finally:
+            if self.scanning:
+                self.receiver.close()

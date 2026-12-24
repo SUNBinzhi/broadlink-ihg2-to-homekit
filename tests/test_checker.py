@@ -79,21 +79,60 @@ class Checker(unittest.TestCase):
             resp.status = status
             self.assertRaises(c.Issue, answer)
 
-    def test_window_names(self):
-        from tools import scan
-        rows = scan.candidates(["客 厅 主 灯 已 开 启", "客厅主灯", "主卧窗帘", "次卧空调",
-                                "全部设备", "厨房灯带2", "打开客厅灯", "温湿度计", "灯光", None])
-        self.assertEqual([r["roomName"] for r in rows], ["客厅","主卧","次卧","厨房","待核对"])
-        self.assertEqual(rows[1]["applianceTypes"], ["CURTAIN"])
-        self.assertRaises(c.Issue, c.inventory, rows)
-        self.assertNotIn("客厅", str(c.counts(rows)))
+    def test_event_adapter(self):
+        from tools import ihg_events as events
+        from types import SimpleNamespace
+        host = "app-service-chn-test.ibroadlink.com"
+        request = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH)
+        flow = SimpleNamespace(request=request, response=SimpleNamespace(status_code=200))
+        body = dict(header=dict(name="DiscoverAppliancesResponse"),
+                    payload=dict(discoveredAppliances=self.rows, cookie="never"))
+        flow.response.content = json.dumps(body).encode()
+        with patch.object(events, "active", return_value={"port":1}), patch.object(events, "send") as send:
+            request.host = host + ".example.org"
+            events.Adapter().response(flow)
+            send.assert_not_called()
+            request.host = host
+            events.Adapter().response(flow)
+            result = send.call_args.args[1]
+            self.assertEqual(result["kind"], "inventory")
+            self.assertEqual(len(result["rows"]), 2)
+            self.assertNotIn("never", json.dumps(result))
+            self.assertNotIn("additionalApplianceDetails", json.dumps(result))
+            self.assertNotIn("dummy", json.dumps(result))
+            self.assertEqual(result["rows"][0]["applianceId"], self.device["applianceId"])
+            self.assertRaises(c.Issue, c.inventory, result["rows"])
 
-    def test_window_guard(self):
-        from tools import scan
-        with patch.object(scan.Path, "is_file", return_value=True), patch.object(scan.subprocess, "run") as run:
-            for code in [2,3,4,5,6,7,9]:
-                run.return_value.returncode = code
-                self.assertRaises(ValueError, scan.helper)
-            run.return_value.returncode = 0
-            run.return_value.stdout = json.dumps(["书房灯","书房灯"]).encode()
-            self.assertEqual(len(scan.helper()), 1)
+    def test_event_types(self):
+        from tools import ihg_events as events
+        def make(name, rows):
+            return events.event("test", dict(header=dict(name=name),payload=dict(discoveredAppliances=rows)))
+        self.assertEqual(make("TurnOnConfirmation", self.rows)["kind"], "activity")
+        self.assertEqual(make("ReportStateConfirmation", self.rows)["kind"], "activity")
+        for bad in [[], [self.device]*2, [dict(self.device, roomName=None)], [{}]]:
+            self.assertEqual(make("DiscoverAppliancesConfirmation", bad)["kind"], "invalid")
+        self.assertIsNone(make("unknown", self.rows))
+
+    def test_loopback_and_cleanup(self):
+        from tools import listener as l
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"active.json"
+            rx = l.Listener(path)
+            try:
+                self.assertRaises(FileExistsError, l.Listener, path)
+                with patch.object(l.events, "descriptor", return_value=path):
+                    config = l.events.active()
+                    self.assertEqual(config, rx.config)
+                    with patch.object(l.events.time, "time", return_value=config["until"]+1):
+                        self.assertIsNone(l.events.active())
+                l.events.send(dict(config,token="wrong"),dict(kind="ready"))
+                l.events.send(config,dict(kind="activity",host="example.org"))
+                l.events.send(config,dict(kind="inventory",rows=self.rows,host="app-service-chn-test.ibroadlink.com"))
+                kind, host, rows = rx.messages.get(timeout=3)
+                self.assertEqual((kind,len(rows)), ("inventory",2))
+                self.assertNotIn("additionalApplianceDetails", rows[0])
+            finally:
+                rx.close()
+            self.assertFalse(path.exists())
