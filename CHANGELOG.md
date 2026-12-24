@@ -8,6 +8,10 @@
 （无需管理员，`security verify-cert` 可确认），移除时也用 `security remove-trusted-cert`。
 Windows 的 `certutil -user -addstore Root` 本来就是用户级，未变。
 
+另外：1.5 的微信监听只在收到「全屋发现响应」时才抓清单；只控制设备时小程序发的是控制/状态请求，
+界面会停在「收到接口事件」。1.6 起任何一条请求都会带上会话，收到接口事件时可以同意用该会话向
+博联云查询一次设备清单（只读 DiscoverAppliancesRequest）；也可以重新进入小程序设备列表触发全屋发现。
+
 
 ## IHG2 Checker 1.5 · 一键微信监听
 

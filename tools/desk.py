@@ -449,14 +449,18 @@ class Desk:
         self.wechat_poll(rx)
 
     def wechat_poll(self, rx):
+        cloud_tried = False
+
         def poll():
+            nonlocal cloud_tried
             if not self.scanning or self.receiver is not rx:
                 return
             if time.monotonic() >= rx.until:
                 self.stop_scan()
                 messagebox.showinfo("微信监听结束",
                     "90 秒内没有收到设备清单。\n"
-                    "请确认已打开电脑版微信 →「全屋智控」→ 设备列表，然后重试。")
+                    "请确认已打开电脑版微信 →「全屋智控」→ 设备列表，然后重试。\n"
+                    "如果只看到「收到接口事件」，重试时同意用会话查询全屋即可。")
                 return
             while True:
                 try:
@@ -487,6 +491,16 @@ class Desk:
                                 "（移除后下次监听会再次要求授权。）"):
                             wechat_capture.remove_ca()
                     return
+                if kind == "activity" and extra and not cloud_tried:
+                    cloud_tried = True
+                    self.listen_status = "收到接口事件，可用该会话查询全屋"
+                    if messagebox.askokcancel("用这次会话查询全屋清单？",
+                            "这次没有收到小程序的全屋发现响应（它有时使用缓存）。\n"
+                            "是否用刚抓到的会话向博联云查询一次只读的设备清单？\n\n"
+                            "查询的是这个会话对应的家庭，只发送 DiscoverAppliancesRequest。"):
+                        self.stop_scan()
+                        self.fetch_inventory(extra)
+                        return
                 if kind == "inventory":
                     self.listen_status = "收到接口事件，等待完整清单…"
                 if kind == "ready":

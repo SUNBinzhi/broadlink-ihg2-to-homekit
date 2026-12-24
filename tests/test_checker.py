@@ -218,6 +218,24 @@ class Checker(unittest.TestCase):
                 self.assertFalse(w._recovery_path().exists())
                 self.assertFalse(w.recover())
 
+
+    def test_activity_carries_session(self):
+        from tools import ihg_events as events
+        from types import SimpleNamespace
+        host = "app-service-chn-test.ibroadlink.com"
+        headers = {k: "v" for k in events.SESSION_HEADERS}
+        req = SimpleNamespace(host=host, scheme="https", method="POST", path=c.PATH,
+                              headers=headers,
+                              content=json.dumps({"payload": {"cookie": "ck"}}).encode())
+        data = dict(header=dict(name="ReportStateConfirmation"), payload=dict(attributes=[]))
+        res = SimpleNamespace(status_code=200, content=json.dumps(data).encode())
+        with patch.object(events, "active", return_value={"port": 1}), \
+                patch.object(events, "send") as send:
+            events.Adapter().response(SimpleNamespace(request=req, response=res))
+            item = send.call_args.args[1]
+            self.assertEqual(item["kind"], "activity")
+            self.assertEqual(item["session"]["cookie"], "ck")
+
     def test_adapter_to_receiver(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

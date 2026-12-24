@@ -63,7 +63,10 @@ class Listener:
                     self.messages.put_nowait((kind, None, [], None))
                 elif kind in ("inventory", "activity") and re.fullmatch(events.HOST, msg["host"]):
                     rows = events.select_rows(msg["rows"]) if kind == "inventory" else []
-                    self.messages.put_nowait((kind, msg["host"], rows, None))
+                    session = msg.get("session") if kind == "activity" else None
+                    if not isinstance(session, dict):
+                        session = None
+                    self.messages.put_nowait((kind, msg["host"], rows, session))
                 elif kind == "capture" and re.fullmatch(events.HOST, msg["host"]):
                     rows, session = msg.get("rows"), msg.get("session")
                     if (isinstance(rows, list) and 0 < len(rows) <= 4000

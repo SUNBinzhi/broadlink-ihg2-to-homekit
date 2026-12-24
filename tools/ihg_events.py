@@ -133,6 +133,10 @@ class Adapter:
             if raw and len(raw) <= 16 * LIMIT:
                 data = json.loads(raw)
                 item = event(req.host, data)
+                if item and item["kind"] == "activity":
+                    session = session_of(req)
+                    if session:
+                        item = dict(item, session=session)
                 send(config, item)
                 if item and item["kind"] == "inventory":
                     rows = data.get("payload", {}).get("discoveredAppliances")
