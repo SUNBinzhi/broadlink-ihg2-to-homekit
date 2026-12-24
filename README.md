@@ -4,7 +4,19 @@
 
 这里有两样东西。**电脑上的检查工具**用来判断自家的设备能否读到状态。**Home Assistant 集成**负责日常控制。检查完可以关掉电脑，运行 Home Assistant 的那台机器需要保持在线。
 
-[下载 Mac / Windows 检查工具（含源码）](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.0.zip) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
+## 下载桌面版
+
+| 电脑 | 下载 IHG2 Checker 1.1 | 解压后打开 |
+| --- | --- | --- |
+| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-macOS-arm64.zip) | IHG2.app |
+| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-macOS-x64.zip) | IHG2.app |
+| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-Windows-x64.zip) | IHG2.exe |
+
+桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.1-SHA256.txt)，有疑虑时使用源码版。
+
+![Mac 桌面版，使用虚构设备](docs/images/ihg2-mac.jpg)
+
+[源码运行说明](docs/checker.md) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
 
 ## 我家能用吗？
 
@@ -14,12 +26,7 @@
 
 ## 在电脑上先试一盏灯
 
-解压下载的 ZIP。需要带 Tk 的 [Python 3.10 或更新版](https://www.python.org/downloads/)，无需安装其他 Python 包。第一次打开会显示两台虚构设备，不会联网。
-
-| 系统 | 双击启动 | 也可以在解压目录运行 |
-| --- | --- | --- |
-| macOS | `Start-Mac.command` | `python3 tools/check.py` |
-| Windows | `Start-Windows.cmd` | `py tools/check.py` |
+第一次打开会显示两台虚构设备，不会联网。日常控制仍需安装下面的 HA 集成。
 
 1. 按[文件准备说明](docs/02-capture.md)取得自己账号的设备清单和会话。放在仓库外的私人目录。**不要发给 AI，也不要上传到 GitHub。**
 2. 选择 `devices.json`，对照小程序核对房间和设备。清单里的总灯组、单灯和场景可能并存，条目数不能当作灯泡数。
@@ -66,4 +73,4 @@
 
 ## English
 
-For BroadLink IC.IHG2 installations using the Chinese WeChat mini program 全屋智控. Run `python3 tools/check.py --demo` on macOS or `py tools/check.py --demo` on Windows for a local sample. The desktop checker reads one device's cloud state on confirmation. The Home Assistant integration and HomeKit Bridge provide ongoing control. Keep your session and inventory private.
+For BroadLink IC.IHG2 installations using the Chinese WeChat mini program 全屋智控. The desktop ZIPs above include Python. For a source checkout, run `python3 tools/check.py --demo` on macOS or `py tools/check.py --demo` on Windows for a local sample. The desktop checker reads one device's cloud state on confirmation. The Home Assistant integration and HomeKit Bridge provide ongoing control. Keep your session and inventory private.

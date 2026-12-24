@@ -1,6 +1,10 @@
-# IHG2 连接检查工具 1.0
+# IHG2 连接检查工具 1.1
 
-桌面版适用于带 Tk 的 Python 3.10+。解压整个目录，保留 tools 和 examples 的相对位置。以普通用户身份启动即可。macOS 如果无法双击脚本，先阅读源码，再从解压目录运行下表命令。Windows 安装 Python 时保留 Tcl/Tk 组件。若没有 py 命令，试用 python。
+[下载免安装版](../README.md#下载桌面版)后解压并打开 IHG2。若使用源码，按下面的步骤操作。
+
+## 从源码启动
+
+从仓库下载完整源码，使用带 Tk 的 Python 3.10+。解压整个目录，保留 tools 和 examples 的相对位置。以普通用户身份启动即可。macOS 如果无法双击脚本，先阅读源码，再从解压目录运行下表命令。Windows 安装 Python 时保留 Tcl/Tk 组件。若没有 py 命令，试用 python。
 
 | 操作 | macOS | Windows PowerShell |
 | --- | --- | --- |
