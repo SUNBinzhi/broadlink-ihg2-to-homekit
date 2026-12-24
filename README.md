@@ -6,15 +6,17 @@
 
 ## 下载桌面版
 
-| 电脑 | 下载 IHG2 Checker 1.2 | 解压后打开 |
+| 电脑 | 下载 IHG2 Checker 1.3 | 解压后打开 |
 | --- | --- | --- |
-| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-macOS-arm64.zip) | IHG2.app |
-| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-macOS-x64.zip) | IHG2.app |
-| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-Windows-x64.zip) | IHG2.exe |
+| Mac · Apple 芯片（M 系列） | [macOS arm64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.3-macOS-arm64.zip) | IHG2.app |
+| Mac · Intel 芯片 | [macOS x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.3-macOS-x64.zip) | IHG2.app |
+| Windows · Intel / AMD 64 位 | [Windows x64](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.3-Windows-x64.zip) | IHG2.exe |
 
-桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.2-SHA256.txt)，有疑虑时使用源码版。
+桌面版已内置 Python，下载对应的 ZIP 后完整解压。Mac 可在「关于本机」查看芯片。Mac 版未做 Apple 开发者签名和公证，Windows 版未做发行商签名，系统可能提示或阻止启动。请核对[文件校验值](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/releases/download/v0.6.0/IHG2-Checker-1.3-SHA256.txt)，有疑虑时使用源码版。
 
-![Mac 桌面版，使用虚构设备](docs/images/ihg2-mac.jpg)
+**只想看看家里有哪些设备？** 打开电脑版微信「全屋智控」，点检查工具里的「识别微信窗口」。无需准备文件。读取设备 ID 和状态需要另行授权。
+
+![1.3 的两个发现入口和六台示例设备](docs/images/ihg2-mac.jpg)
 
 [源码运行说明](docs/checker.md) · [下载完整仓库](https://github.com/SUNBinzhi/broadlink-ihg2-to-homekit/archive/refs/heads/main.zip) · [升级记录](CHANGELOG.md)
 
@@ -24,14 +26,23 @@
 
 这套方案依赖云端和有效会话。没有互联网或会话过期时，Apple 家庭也无法通过这条路径控制设备。工具不会扫描局域网，也不能代替小程序登录。
 
-## 在电脑上先试一盏灯
+## 第一次打开
 
-第一次打开会显示三个房间的六台虚构设备，不会联网。点右上角「全部房间」可按房间筛选。日常控制仍需安装下面的 HA 集成。
+启动后是三个房间、六台虚构设备。看左侧的两个入口，根据手头的条件选一个。
 
-1. 按[文件准备说明](docs/02-capture.md)取得自己账号的设备清单和会话。放在仓库外的私人目录。**不要发给 AI，也不要上传到 GitHub。**
-2. 选择 `devices.json`，对照小程序核对房间和设备。清单里的总灯组、单灯和场景可能并存，条目数不能当作灯泡数。
-3. 选择 `session.json`，选中一盏能在小程序里单独控制的灯，点「读取状态」。确认后工具向博联云发送一次状态查询。不会开灯、拉窗帘或改变空调温度。
-4. 看到「状态查询成功」再装集成。它表示云端返回了属性。设备是否真的动作，仍要在现场验证。[错误解释和离线命令](docs/checker.md)
+### 只有电脑版微信
+
+打开「全屋智控」独立窗口，进入设备列表。点工具里的「识别微信窗口」，确认后在 45 秒内慢慢滚动列表。无需开关灯。识别只在电脑上运行，图像不落盘。按 Esc 可提前结束。
+
+「窗口预览」只列出屏幕上能识别的名称。房间和类型根据文字推测，同名会合并，可能漏识别或认错。预览没有设备 ID，不能用于 HA 配置。需要 macOS 14 及以上的屏幕录制授权，或 Windows 10/11 的简体中文 OCR。微信版本、窗口标题或渲染方式不同可能导致识别失败。
+
+### 已有博联会话
+
+点击「云端发现」。工具会优先询问能否使用个人目录下的 `IHG2/session.json`，也可以选择自己的[会话文件](docs/02-capture.md)。确认目标域名后，工具向博联云请求该家庭的清单，无需手工整理 `devices.json`。**微信已登录不会自动给本工具授权。**
+
+成功后核对房间，选一盏灯点「读取状态」。能读取属性只说明云端有响应。点「另存清单」可生成 HA 要用的 `devices.json`，另存时请使用私人目录和新文件名。不要把会话和清单发给 AI 或上传到 GitHub。
+
+两个入口均为实验功能，测试采用合成图像和模拟响应。已有两份文件仍可用「本地清单」和「载入会话」。[排错和使用说明](docs/checker.md)
 
 ## 从一盏灯到一个房间
 

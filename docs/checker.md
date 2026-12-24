@@ -1,6 +1,14 @@
-# IHG2 连接检查工具 1.2
+# IHG2 连接检查工具 1.3
 
 [下载免安装版](../README.md#下载桌面版)后解压并打开 IHG2。若使用源码，按下面的步骤操作。
+
+## 选择入口
+
+- **识别微信窗口**。只匹配微信进程中标题为「全屋智控」或带指定微信后缀的单个独立窗口，不匹配聊天主窗口。若找不到，请先还原最小化窗口。多个同名窗口时只保留一个。授权后持续最多 45 秒，可按 Esc 停止。识别结果只在内存中显示，启动新一轮后会重新统计。报告的 window 表示候选名称，同名合并，房间和设备类型为推测。
+- **云端发现**。需本人已有有效会话。Mac 默认位置为 `~/IHG2/session.json`，Windows 为 `%USERPROFILE%/IHG2/session.json`。文件不存在时可选择其他位置。确认后只发一次 DiscoverAppliancesRequest，使用会话的 cookie。没有收到支持的发现响应时保留原列表。不同项目的协议可能有差异。成功后报告来源为 cloud。可另存到空目录，敏感数据仅供自己使用。
+- **本地清单**。选择原有的 devices.json 离线查看。要读取状态时再载入同一家庭的会话。
+
+Mac 窗口识别需要 macOS 14+ 和屏幕录制权限，拒绝授权时仍能用云端和本地清单。Windows 10/11 需要安装简体中文文字识别组件。窗口空白、非标准设备名称或界面布局变化都可能导致漏识别。工具不会改系统代理、安装证书或从微信提取会话。
 
 ## 从源码启动
 
@@ -13,7 +21,9 @@
 | 离线示例 | `python3 tools/check.py --demo` | `py tools/check.py --demo` |
 | 仅检查本地清单 | `python3 tools/check.py --offline "/path/to/devices.json"` | `py tools/check.py --offline "D:\Private\devices.json"` |
 
-桌面示例包含三个房间、六台设备。右上角可以筛选房间，方向键可切换设备。右下角的按钮依次用于导入清单、载入登录会话和读取状态。每一行独立显示查询结果。
+窗口识别另需编译本机组件。在仓库根目录，Mac 用 Xcode 工具运行 `swiftc -parse-as-library -O tools/Window.swift -o ihg-window`，Windows 安装 Visual Studio C# 构建工具、Windows SDK 和 .NET Framework 4.8 开发包后运行 `./tools/build-window.ps1`。免安装版已包含对应组件。
+
+桌面示例包含三个房间、六台设备。右上角可以筛选房间，方向键可切换设备。每一行独立显示查询结果。
 
 命令行示例使用 examples 里的两条协议样例，预期输出如下。命令行只做离线检查。
 
