@@ -8,7 +8,6 @@ import re
 import ssl
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPSConnection
 from pathlib import Path
 
@@ -125,114 +124,8 @@ def counts(rows):
 
 
 def gui(self_test=False):
-    import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
-
-    root = tk.Tk()
-    root.title("IHG2   /   全屋智控连接检查")
-    root.geometry("790x550")
-    root.minsize(650, 480)
-    frame = ttk.Frame(root, padding=22)
-    frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text="博联 IHG2   ·   连接检查", font=("", 19, "bold")).pack(anchor="w")
-    ttk.Label(frame, text="离线查看设备清单。选中一行可查询云端状态，不会开关设备。").pack(anchor="w", pady=7)
-    bar = ttk.Frame(frame)
-    bar.pack(fill="x", pady=6)
-    summary = tk.StringVar()
-    ttk.Label(frame, textvariable=summary).pack(anchor="w", pady=5)
-    table = ttk.Treeview(frame, columns=("room", "name", "type"), show="headings", selectmode="browse")
-    for key, label in zip(table["columns"], ["房间", "名称（仅本机显示）", "类型"]):
-        table.heading(key, text=label)
-        table.column(key, width=180, minwidth=80)
-    status = tk.StringVar()
-    bottom = ttk.Frame(frame)
-    bottom.pack(side="bottom", fill="x", pady=(12, 0))
-    ttk.Label(bottom, textvariable=status, wraplength=580).pack(side="left", fill="x", expand=True)
-    scroll = ttk.Scrollbar(frame, command=table.yview)
-    scroll.pack(side="right", fill="y")
-    table.configure(yscrollcommand=scroll.set)
-    table.pack(fill="both", expand=True)
-    pool = ThreadPoolExecutor(1)
-    rows, credentials = [], {}
-    demo = True
-
-    def refresh():
-        run["state"] = "normal" if rows and credentials and not demo else "disabled"
-        summary.set(("示例   " if demo else "本地   ") + f"{counts(rows)['rooms']} 个房间  ·  {len(rows)} 条记录"
-                    + ("   /   会话格式通过" if credentials else "   /   未载入会话"))
-
-    def choose(kind):
-        nonlocal demo
-        path = DEMO if kind == "demo" else filedialog.askopenfilename(title="选择 " + kind + ".json")
-        if not path:
-            return
-        credentials.clear()
-        status.set("未联网")
-        try:
-            if kind == "session":
-                data = load(path)
-                session(data)
-                credentials.update(data)
-            else:
-                demo = kind == "demo"
-                rows.clear()
-                table.delete(*table.get_children())
-                rows.extend(inventory(load(path)))
-                for i, d in enumerate(rows):
-                    table.insert("", "end", iid=str(i), values=(d["roomName"], d["friendlyName"],
-                                                               ", ".join(d["applianceTypes"])))
-        except Issue as exc:
-            status.set(str(exc))
-        refresh()
-
-    def start():
-        if not table.selection():
-            status.set("请先在表格中选中一台设备。")
-            return
-        row = rows[int(table.selection()[0])]
-        if not messagebox.askokcancel("只读查询", "向博联云发送会话及所选设备资料，读取一次状态？"):
-            return
-        status.set("正在查询…")
-        for button in bar.winfo_children():
-            button["state"] = "disabled"
-        table["selectmode"] = "none"
-        task = pool.submit(query, credentials, row)
-
-        def finish():
-            if not task.done():
-                root.after(120, finish)
-                return
-            try:
-                status.set(task.result())
-            except Issue as exc:
-                status.set(str(exc))
-            except Exception:
-                status.set("无法完成查询。")
-            for button in bar.winfo_children():
-                button["state"] = "normal"
-            table["selectmode"] = "browse"
-            refresh()
-        finish()
-
-    def copy():
-        root.clipboard_clear()
-        root.clipboard_append(json.dumps(dict(source="demo" if demo else "local", **counts(rows),
-                                              result=status.get()), ensure_ascii=False))
-        messagebox.showinfo("已复制", "报告包含统计和最近结果，不含名称、地址或密钥。")
-
-    for name, kind in [("示例", "demo"), ("1  选择 devices.json", "devices"), ("2  选择 session.json", "session")]:
-        ttk.Button(bar, text=name, command=lambda k=kind: choose(k)).pack(side="left", padx=2)
-    run = ttk.Button(bar, text="3  读取状态", command=start)
-    run.pack(side="left", padx=2)
-    ttk.Button(bottom, text="复制匿名报告", command=copy).pack(side="right")
-    choose("demo")
-    if self_test:
-        root.update()
-        ok = (len(table.get_children()) == 2 and run.instate(["disabled"])
-              and root.winfo_ismapped() and tls_context().cert_store_stats()["x509_ca"] > 0)
-        root.destroy()
-        raise SystemExit(0 if ok else 1)
-    root.mainloop()
+    from desk import Desk
+    Desk(sys.modules[__name__]).run(self_test)
 
 
 if __name__ == "__main__":
